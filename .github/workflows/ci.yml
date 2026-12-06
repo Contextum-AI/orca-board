@@ -34,7 +34,7 @@ jobs:
         if: matrix.python != '3.9'
         with:
           python-version: ${{ matrix.python }}
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       # actions/setup-python has no 3.9 for ubuntu-latest (26.04), macos-latest (arm64) or windows-latest,
       # so 3.9 comes from uv (python-build-standalone) and goes first on PATH as `python`.
       - name: Set up Python 3.9 with uv
@@ -69,7 +69,7 @@ jobs:
         if: matrix.python != '3.9'
         with:
           python-version: ${{ matrix.python }}
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       # actions/setup-python has no 3.9 for ubuntu-latest (26.04), macos-latest (arm64) or windows-latest,
       # so 3.9 comes from uv (python-build-standalone) and goes first on PATH as `python`.
       - name: Set up Python 3.9 with uv
@@ -148,7 +148,7 @@ jobs:
         shell: bash  # Git Bash on Windows, so the quoted glob below reaches node as it is
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       # tests/plugin/local.test.ts builds the synthetic fixture with tests/fixture_db.py, the same database the
