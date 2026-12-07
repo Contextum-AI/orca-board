@@ -29,7 +29,7 @@ The plugin folder reads as plain source for the plugin directory's review, with 
 - plugin: inside `orca-panel/` the plugin is Podwatch and the server it talks to is "the Orca Board server" or "a
   board server" (README, log lines, error messages, the page's setup card). The package, the `orca-board` command,
   the plugin id and the catalog key keep their names.
-- plugin: 65 files, 1.07 MB (was 64 files, 1.04 MB).
+- plugin: 65 files, 1.08 MB (was 64 files, 1.04 MB).
 
 ## [0.4.6] - 2026-12-01
 
