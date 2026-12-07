@@ -119,7 +119,11 @@ export async function fetchSnapshot(where: Target, runId: string, fetchFn: typeo
   try {
     const res = await fetchFn(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(20_000) })
     if (res.status === 404) return { ok: false, baseUrl: base, error: `unknown run ${runId} at ${base}` }
-    if (!res.ok) return { ok: false, baseUrl: base, error: `${base} answered ${res.status}; ${where.fix}` }
+    if (!res.ok) {
+      // The error the source gives (for the built-in local source: a locked or incompatible orchestration.db).
+      const why = await res.json().then((j: Json) => (typeof j?.error === 'string' ? j.error : ''), () => '')
+      return { ok: false, baseUrl: base, error: why ? `${base} answered ${res.status}: ${why}` : `${base} answered ${res.status}; ${where.fix}` }
+    }
     return toSnapshot(base, (await res.json()) as Json)
   } catch (err) {
     return { ok: false, baseUrl: base, error: unreachable(where, err) }
