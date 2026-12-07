@@ -20,6 +20,90 @@
       ],
       "releases": [
         {
+          "version": "0.4.7",
+          "commit": "ee22269000d09409fc505655c4c46bd9952eb830",
+          "contentHash": "79265587509b8241dd47a2ad6a41a862d7db83ad5c99390f5293cb5c986cd2c7",
+          "execution": "trusted-worker",
+          "minimumOrca": "1.4.248",
+          "name": "Podwatch",
+          "contributes": [
+            {
+              "kind": "panels",
+              "name": "Podwatch"
+            },
+            {
+              "kind": "panels",
+              "name": "Podwatch (compact)"
+            },
+            {
+              "kind": "customEditors",
+              "name": "Podwatch",
+              "detail": ".orcaboard"
+            }
+          ],
+          "capabilities": [
+            "settings:own",
+            "workspace:read",
+            "workspace:write"
+          ],
+          "fileTypes": [
+            "orcaboard"
+          ],
+          "editorFileTypes": [
+            "orcaboard"
+          ],
+          "images": {
+            "icon": {
+              "path": "orca-panel/assets/icon.png",
+              "alt": "Podwatch",
+              "sha256": "dc02a0c6f962131882a14ebb761b9b3281f5bac2eb101ea2842522a6bb04d9e8",
+              "width": 512,
+              "height": 512
+            },
+            "cover": {
+              "path": "orca-panel/assets/cover.png",
+              "alt": "Podwatch: the live task tree of an orchestration run, with the run rail, stats strip and health flags",
+              "sha256": "e54b5ad72314e45371e4593f37cde6f862327d07c09e41551e3ea03f87f2a512",
+              "width": 1600,
+              "height": 1000
+            },
+            "screenshots": [
+              {
+                "path": "orca-panel/assets/board.png",
+                "alt": "The board: runs grouped by state on the left, the stats strip on top and the task tree with workers, gates and health flags",
+                "sha256": "31bb820573bf07678101964092547ffb7cea5f5ee0b17aa1c19a6f9cc63ae902",
+                "width": 1440,
+                "height": 900
+              },
+              {
+                "path": "orca-panel/assets/side-panel.png",
+                "alt": "The side panel of a task: its health flags (waiting on you, long-running, fan-out) and run time",
+                "sha256": "b40ac8efbeaa94006c0f12e67df27f387e4e76edd5e85d513ac6e23b9a53ebc9",
+                "width": 1440,
+                "height": 900
+              },
+              {
+                "path": "orca-panel/assets/health.png",
+                "alt": "The Health list: stalled, waiting-on-you and long-running tasks with their limits",
+                "sha256": "04109cb8f03fff8a2e5f8ac95ddfff1b140e7d1e247ece3f2bf049baec7cd875",
+                "width": 1440,
+                "height": 900
+              },
+              {
+                "path": "orca-panel/assets/dark.png",
+                "alt": "The board in dark mode",
+                "sha256": "11caf9ff3536a73f49206d49670470dda9da70fcb113028223ce49cfa5c4050f",
+                "width": 1440,
+                "height": 900
+              }
+            ]
+          },
+          "license": "MIT",
+          "repository": "https://github.com/Contextum-AI/orca-board",
+          "updatedAt": "2026-12-07",
+          "changelog": "The plugin folder reads as plain source for the plugin directory's review, with no change to what Podwatch does or the access it asks for."
+        },
+        {
           "version": "0.4.6",
           "commit": "b8fc21289f2094e8cce3c3ef8b3910322ea307f0",
           "contentHash": "7fca7f144cea615c2be9ee32594903e8e6d60cc29c7e101e709fe74b0f54b0e8",
