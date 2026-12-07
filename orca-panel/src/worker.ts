@@ -218,6 +218,10 @@ export class Watcher {
       const res = await this.fetch(url, { headers: { accept: 'text/event-stream' }, signal: abort.signal })
       if (!res.ok || !res.body) throw Object.assign(new Error(`events answered ${res.status}`), { answered: true })
       this.orca.panels.post('board.stream', { source, connected: true, error: null })
+      // The built-in local source connects again after a failure (a locked or incompatible orchestration.db that
+      // was fixed): the panel's snapshot still holds the error, and a quiet database may send no change event for
+      // a long time, so ask the panel to read it again now.
+      if (attempt > 0 && this.source.kind === 'local') this.changed()
       attempt = 0
       reader = res.body.getReader()
       const decoder = new TextDecoder()

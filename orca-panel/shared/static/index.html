@@ -1386,6 +1386,8 @@ function renderHeader() {
   src.append(box);
   src.hidden = false;
 }
+// At start, and again when the board loses or regains its data (focusRun, loadSnapshot), so the schema badge
+// appears when a database stops matching and goes away once it matches again.
 async function checkHealth() {
   try {
     const r = await net.fetch('/api/health');
@@ -1396,6 +1398,8 @@ async function checkHealth() {
       h.hidden = false; h.className = 'badge-h bad';
       h.textContent = 'schema: ' + asArray(j.missing).length + ' missing';
       h.title = 'Missing columns: ' + asArray(j.missing).join(', ');
+    } else {
+      h.hidden = true; h.className = 'badge-h'; h.textContent = ''; h.title = '';
     }
   } catch (e) { /* health is advisory */ }
 }
@@ -2419,6 +2423,7 @@ async function loadSnapshot(runId) {
   if (!r.ok) throw new Error('snapshot HTTP ' + r.status);
   const j = await r.json();
   if (my !== loadToken) return false;
+  if (apiDown) checkHealth();  // recovered: clear (or update) the schema badge
   apiDown = false;
   applySnapshot(j);
   return true;
@@ -2500,7 +2505,7 @@ async function focusRun(id) {
   S.runId = id;
   setConn('connecting');
   try { await loadSnapshot(id); connect(); loadProfiles(); }
-  catch (e) { console.warn(e); apiDown = true; showNoServer(); scheduleReconnect(); }
+  catch (e) { console.warn(e); if (!apiDown) checkHealth(); apiDown = true; showNoServer(); scheduleReconnect(); }
 }
 function syncUrl() {
   const p = new URLSearchParams(location.search);
