@@ -14,6 +14,6 @@
     "license": "ISC",
     "license_file": "LICENSE-d3",
     "build": "dev/d3/build.mjs",
-    "sha256": "023b3e1782bc076754f8191439b366eabf2b7fbf823aa47cac032be9845b0d1b"
+    "sha256": "e248e632672167ef9aec9497243cb8151787a1a82f1b28e73a42b7ff1ddadfa2"
   }
 }
