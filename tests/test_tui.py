@@ -28,7 +28,7 @@ ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 def _cli(*args, **env):
     return subprocess.run([sys.executable, "-m", "orca_board"] + list(args), cwd=ROOT,
-                          env=server_env(ROOT, COLUMNS="120", **env), capture_output=True, text=True,
+                          env=server_env(ROOT, COLUMNS="120", **env), capture_output=True, text=True, encoding="utf-8",
                           timeout=60)
 
 
