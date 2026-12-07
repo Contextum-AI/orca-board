@@ -12,6 +12,12 @@
 // write), PRAGMA query_only=1 is set on the connection, and every query is a SELECT. Each snapshot and each
 // poll of the change feed runs inside one read transaction (BEGIN ... COMMIT), so a write that lands
 // mid-poll is seen whole or not at all.
+//
+// All or nothing, for a database that is not what the SQL expects: before the first data query on a
+// connection, the schema is checked against REQUIRED_COLUMNS (pragma_table_info, which reads no rows). When a
+// table or column is missing, every endpoint but /api/health answers 503 with the list and reads nothing; health
+// reports it as schema_ok false. A locked database answers 503 too, also with nothing read; the next request or
+// poll tries again. ACCESS.md (in the plugin folder) describes what the user sees.
 import { existsSync } from 'node:fs'
 import type { DatabaseSync } from 'node:sqlite'
 import * as B from './board.ts'
@@ -28,6 +34,8 @@ const MAX_MESSAGES = 2000
 const PROFILE_TTL_MS = 30_000
 const PROFILE_CACHE_MAX = 32
 const BUSY_TIMEOUT_MS = 5000
+/** Missing columns named in the 503 text; the full list is in /api/health. */
+const MISSING_SHOWN = 8
 
 type Sqlite = { DatabaseSync: typeof DatabaseSync }
 
@@ -53,6 +61,20 @@ class HttpError extends Error {
   }
 }
 const notFound = (what = 'unknown run') => new HttpError(404, what)
+
+/** The 503 text for a database without the tables and columns the SQL reads. */
+export function schemaError(missing: string[]): string {
+  const shown = missing.slice(0, MISSING_SHOWN).join(', ') + (missing.length > MISSING_SHOWN ? `, and ${missing.length - MISSING_SHOWN} more` : '')
+  return `orchestration.db does not have the tables and columns Podwatch reads (missing: ${shown}), so Podwatch read nothing from it. ` +
+    'Orca or Podwatch is older than the other: update the older one.'
+}
+
+/** The 503 text for any other database error: a locked file is retried, everything else is named as it is. */
+export function databaseError(err: unknown): string {
+  const msg = String((err as Error)?.message ?? err)
+  if (/locked|busy/i.test(msg)) return `orchestration.db is locked by another process (${msg}); nothing was read, the next request tries again`
+  return `database: ${msg}`
+}
 
 /** The public Cursor object: four fields, timestamps as 'YYYY-MM-DD HH:MM:SS' (server.api_cursor). */
 function apiCursor(cur: { message_seq: number; task_ts: string; dispatch_ts: string; gate_ts: string }) {
@@ -197,6 +219,8 @@ export class LocalReader {
   private now: () => number
   private db: DatabaseSync | null = null
   private openPath: string | null = null
+  /** The connection whose schema passed the REQUIRED_COLUMNS check (a failed check is asked again next time). */
+  private schemaChecked: DatabaseSync | null = null
   private profileCache = new Map<string, [number, B.Json]>()
   private closers = new Set<() => void>()
 
@@ -246,15 +270,25 @@ export class LocalReader {
     }
     this.db = null
     this.openPath = null
+    this.schemaChecked = null
   }
 
-  /** Runs `fn` in one read transaction. A failed open or query drops the connection, so the next call reopens. */
-  private read<T>(fn: (c: B.Conn | null) => T): T {
+  /**
+   * Runs `fn` in one read transaction. A failed open or query drops the connection, so the next call reopens.
+   * Unless `checkSchema` is false (health, which reports the schema itself), `fn` runs only on a database that
+   * has every column of REQUIRED_COLUMNS; otherwise it throws a 503 before any row is read.
+   */
+  private read<T>(fn: (c: B.Conn | null) => T, checkSchema = true): T {
     const c = this.conn()
     if (!c) return fn(null)
     const db = this.db!
     db.exec('BEGIN')
     try {
+      if (checkSchema && this.schemaChecked !== db) {
+        const missing = B.missingColumns(c)
+        if (missing.length) throw new HttpError(503, schemaError(missing))
+        this.schemaChecked = db
+      }
       return fn(c)
     } catch (err) {
       if (!(err instanceof HttpError)) this.closeOnFatal(err)
@@ -350,7 +384,7 @@ export class LocalReader {
         }
         out.missing = B.missingColumns(c)
         out.schema_ok = !out.missing.length
-      })
+      }, false)
     } catch (err) {
       out.ok = false
       out.error = String((err as Error)?.message ?? err)
@@ -377,7 +411,7 @@ export class LocalReader {
       else throw notFound('not found')
     } catch (err) {
       if (err instanceof HttpError) [status, body] = [err.status, { error: err.message }]
-      else [status, body] = [503, { error: `database: ${String((err as Error)?.message ?? err)}` }]
+      else [status, body] = [503, { error: databaseError(err) }]
     }
     return { status, body: this.redactor ? scrub(body, this.redactor) : body }
   }
@@ -404,7 +438,7 @@ export class LocalReader {
       }
       feed = this.read((c) => new ChangeFeed(c, runParam === 'all' ? null : this.resolveRun(c, runParam), since))
     } catch (err) {
-      const [status, error] = err instanceof HttpError ? [err.status, err.message] : [503, `database: ${String((err as Error)?.message ?? err)}`]
+      const [status, error] = err instanceof HttpError ? [err.status, err.message] : [503, databaseError(err)]
       return jsonResponse(status, { error })
     }
     const encoder = new TextEncoder()

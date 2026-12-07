@@ -1,0 +1,131 @@
+# What Podwatch reads, and where data goes
+
+A reviewer's inventory of everything the plugin touches. The code it describes is in `src/` and `shared/`; the
+tests that hold it true are `tests/plugin/access.test.ts` and `tests/plugin/local.test.ts` in the repository (they
+use a synthetic database, never a real one).
+
+## 1. The one local file: `orchestration.db`
+
+The worker (`src/worker.ts`) reads one database: `orchestration.db` in the folder that `ORCA_USER_DATA_PATH` names.
+Orca sets that variable for every plugin worker to its own data folder. Only when it is not set does
+`src/local/paths.ts` look for the file in the places Orca keeps it (the same order as `orca_board/paths.py`) and use
+the first one that exists.
+
+How it is opened (`src/local/reader.ts`):
+
+- with `node:sqlite` (built into the Node that runs Orca's workers), `readOnly: true`, so SQLite refuses every write;
+- then `PRAGMA query_only=1` on the connection;
+- then only `SELECT` statements, from the files below, each request inside one `BEGIN ... COMMIT` read transaction.
+
+The worker also registers one pure SQL function, `title_pattern`, which the profile queries group by. Besides the
+database, it reads only its own folder: `shared/sql/*.sql` and `shared/redact.json`. It writes nothing to the
+database and saves no file of its own. The `.orcaboard` editor reads the one file the user opens in it (`run`,
+`source`, `baseUrl`) through Orca's editor API.
+
+### The SQL files and what each reads
+
+The queries are the files in `shared/sql/`, byte-for-byte copies of the Orca Board server's `orca_board/sql/`. The
+reader adds only run, id and time filters, `ORDER BY` and a `LIMIT` around them (`src/local/board.ts`).
+
+| File | Tables: columns read |
+|---|---|
+| `cursor.sql` | `messages`: sequence; `tasks`: created_at, completed_at; `dispatch_contexts`: created_at, dispatched_at, completed_at; `worker_dispatches`: updated_at; `worker_presence`: updated_at; `decision_gates`: created_at, resolved_at; `runs`: created_at, updated_at |
+| `dispatches.sql` | `dispatch_contexts`: id, run_id, task_id, status, assignee_handle, creator_dispatch_id, retry_of_dispatch_id, depth, dispatched_at, completed_at, created_at; `worker_dispatches`: dispatch_id, state, stage, worktree_id, agent_terminal_handle, start_options, last_error, updated_at; `worker_dock_facts`: dispatch_id, model; `worker_presence`: dispatch_id, presence, updated_at |
+| `gates.sql` | `decision_gates`: id, run_id, task_id, question, options, status, resolution, created_at, resolved_at |
+| `messages.sql` | `messages`: id, run_id, sequence, type, priority, from_handle, to_handle, thread_id, subject, body, created_at; `message_dispatch_provenance`: message_id, dispatch_id, task_id |
+| `norm_ts.sql` | none (formats a timestamp) |
+| `now.sql` | none (the database clock) |
+| `profile_dispatch_rows.sql` | `dispatch_contexts`: id, run_id, task_id, status, dispatched_at, completed_at, created_at; `worker_dispatches`: dispatch_id, state, start_options; `tasks`: id, task_title, display_name |
+| `profile_fanout.sql` | `runs`: id; `tasks`: run_id, parent_id; `dispatch_contexts`: run_id, creator_dispatch_id, depth |
+| `profile_group_stats.sql` | none (groups the rows of `profile_dispatch_rows.sql`) |
+| `profile_heartbeat_gaps.sql` | `messages`: run_id, sequence, type, from_handle, created_at |
+| `profile_window.sql` | `runs`: id, created_at |
+| `profile_window_runs.sql` | `runs`: id, created_at |
+| `resolver_assignees.sql` | `dispatch_contexts`: id, run_id, assignee_handle, created_at |
+| `resolver_coordinators.sql` | `run_coordinator_handles`: run_id, terminal_handle; `runs`: id, coordinator_handle |
+| `resolver_terminals.sql` | `worker_dispatches`: dispatch_id, agent_terminal_handle, updated_at; `dispatch_contexts`: id, run_id |
+| `run_exists.sql` | `runs`: id |
+| `run_starters.sql` | `dispatch_contexts`: id, run_id, task_id, assignee_handle, created_at; `worker_dispatches`: dispatch_id, agent_terminal_handle |
+| `run_starters_sessions.sql` | `dispatch_contexts`: id, run_id, task_id, created_at, assignee_orca_session_id (only when Orca has that column) |
+| `run_summary.sql` | `runs`: id, objective, coordinator_handle, created_at, updated_at; `run_coordinator_handles`: run_id, terminal_handle, first_bound_at; `tasks`: run_id, status, created_at; `dispatch_contexts`: id, run_id, created_at; `worker_dispatches`: dispatch_id, state; `decision_gates`: run_id, status; `messages`: run_id, created_at |
+| `seconds_between.sql` | none (subtracts two timestamps) |
+| `stats_gates.sql` | `decision_gates`: run_id, status, created_at, resolved_at |
+| `stats_message_types.sql` | `messages`: run_id, type |
+| `stats_task_durations.sql` | `tasks`: run_id, status, created_at, completed_at |
+| `stats_task_status.sql` | `tasks`: run_id, status |
+| `stats_time.sql` | `runs`: id, created_at; `messages`: run_id, created_at; `tasks`: run_id, created_at, completed_at; `dispatch_contexts`: run_id, created_at, dispatched_at; `decision_gates`: run_id, created_at, resolved_at |
+| `stats_workers.sql` | `dispatch_contexts`: id, run_id, creator_dispatch_id, retry_of_dispatch_id, dispatched_at, completed_at, created_at; `worker_dispatches`: dispatch_id, state, start_options |
+| `table_columns.sql` | none: the column names of one of the tables below (`pragma_table_info`), never their rows |
+| `tasks.sql` | `tasks`: id, run_id, parent_id, task_title, display_name, spec, status, deps, result, created_at, completed_at |
+
+Of `worker_dispatches.start_options` (JSON) only `$.launch.effective.agent` and `$.launch.effective.model` are used.
+
+In all, these ten tables and only these columns (`REQUIRED_COLUMNS` in `src/local/board.ts`), plus the optional
+`dispatch_contexts.assignee_orca_session_id`. Any other table or column in the file is never read.
+
+| Table | Columns |
+|---|---|
+| `runs` | id, objective, coordinator_handle, created_at, updated_at |
+| `run_coordinator_handles` | run_id, terminal_handle, first_bound_at |
+| `tasks` | id, run_id, parent_id, task_title, display_name, spec, status, deps, result, created_at, completed_at |
+| `dispatch_contexts` | id, run_id, task_id, status, assignee_handle, creator_dispatch_id, retry_of_dispatch_id, depth, dispatched_at, completed_at, created_at |
+| `worker_dispatches` | dispatch_id, state, stage, worktree_id, agent_terminal_handle, start_options, last_error, updated_at |
+| `worker_dock_facts` | dispatch_id, model |
+| `worker_presence` | dispatch_id, presence, updated_at |
+| `decision_gates` | id, run_id, task_id, question, options, status, resolution, created_at, resolved_at |
+| `messages` | id, run_id, sequence, type, priority, from_handle, to_handle, thread_id, subject, body, created_at |
+| `message_dispatch_provenance` | message_id, dispatch_id, task_id |
+
+## 2. What redaction strips before data reaches the page
+
+Every string the local reader answers (message bodies and subjects, task specs and results, gate questions,
+everything) passes through the patterns in `shared/redact.json` (`src/local/redact.ts`) before it leaves the
+worker. There is no setting to turn this off. Each match becomes `[redacted:<kind>]`:
+
+- `private-key`: a PEM private key block (to the end of the text when its END line was cut off);
+- `url-credentials`: the `user:password` in `scheme://user:password@host` (scheme and host stay);
+- `anthropic-key`, `openai-key`, `github-token` (classic and fine-grained), `aws-access-key`, `slack-token`,
+  `google-api-key`: those providers' key shapes;
+- `jwt`: a JSON Web Token;
+- `bearer-token`: the token after `Bearer`;
+- `aws-secret-key`: the value of `aws_secret_access_key = ...`;
+- `secret`: the value of any `NAME=value` or `NAME: value` whose name contains TOKEN, SECRET, PASSWORD, PASSWD,
+  API_KEY, ACCESS_KEY or PRIVATE_KEY.
+
+Message bodies are also cut to 4000 characters. A board server redacts its answers itself with the same file (unless
+whoever runs it starts it with `--no-redact`); the worker passes those answers on as they are.
+
+## 3. Network destinations
+
+The worker makes HTTP requests only to the addresses in the user's own **Board sources** setting
+(Settings → Plugins → Podwatch → Board sources), one `label = address` per line:
+
+- `local` (the default, `This desktop = local`) is the database above: no network at all.
+- Any other address must be loopback `http` (`127.0.0.1`, `localhost` or `[::1]`, any port) or `https` with a host
+  name (no IP address), with no path, query or credentials (`boardOrigin` in `src/relay.ts`). Anything else is
+  refused and shown as an error on that line.
+- A `.orcaboard` file the user opens may name its own `baseUrl`, under the same rules.
+- On an Orca whose worker runtime has no `node:sqlite`, a `local` line reads `http://127.0.0.1:8510` (a board server
+  on this computer) instead, and the plugin log says so.
+
+To those addresses it sends only `GET` requests for the documented endpoints (`/api/health`, `/api/snapshot`,
+`/api/history`, `/api/profiles`, `/api/sources`, `/api/events`), each with only its documented query parameters
+(`GET_ENDPOINTS` in `src/relay.ts`). Nothing else: no telemetry, no update check, no CDN (d3 is in
+`shared/static/vendor/`). The views have no network of their own; they ask the worker. The troubleshooting link on
+the setup card is a link the user may click, opened by Orca, not a request.
+
+Orca host API calls, all behind **Show in Orca** (`src/jump.ts`), made only when someone clicks it:
+`workspace.list`, `terminal.list`, `terminal.focus` and `workspace.open` (capabilities `workspace:read` and
+`workspace:write`). `host.has('terminal.focus')` decides whether the action is offered. `settings:own` is for
+reading the Board sources setting and noticing when it changes.
+
+## 4. When the database is missing, locked or unexpected
+
+In every case below the plugin reads nothing from the file and shows why:
+
+| Case | What the plugin does | What the user sees |
+|---|---|---|
+| No `orchestration.db` yet (Orca has not run an orchestration) | Opens nothing and creates nothing; checks again on the next request | "No runs yet. They appear here as soon as an orchestration runs in Orca." Health says `db_exists: false`. |
+| The file is locked by another process | Waits up to 5 s, then answers 503 with nothing read; the next request or poll tries again | The source in the run rail shows "orchestration.db is locked by another process (...); nothing was read, the next request tries again". |
+| A table or column the SQL reads is missing (an Orca or Podwatch too old for the other) | Before any data query, compares the file's columns with the table above (`pragma_table_info`, no rows). If one is missing, every endpoint but health answers 503 and no data query runs. Checked again on every request, so it recovers once Orca or Podwatch is updated. | "orchestration.db does not have the tables and columns Podwatch reads (missing: ...), so Podwatch read nothing from it. Orca or Podwatch is older than the other: update the older one." in the run rail and the compact panel; health lists the missing columns and the top bar shows "schema: N missing". |
+| Extra tables or columns | Nothing: they are never named in a query | Nothing |
