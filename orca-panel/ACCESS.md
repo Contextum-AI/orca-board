@@ -121,14 +121,22 @@ reading the Board sources setting and noticing when it changes.
 
 ## 4. When the database is missing, locked or unexpected
 
-In every case below the plugin reads nothing from the file and shows why:
+In every case below the plugin returns no data from the file and shows why:
 
 | Case | What the plugin does | What the user sees |
 |---|---|---|
 | No `orchestration.db` yet (Orca has not run an orchestration) | Opens nothing and creates nothing; checks again on the next request | "No runs yet. They appear here as soon as an orchestration runs in Orca." Health says `db_exists: false`. |
-| The file is locked by another process | Waits up to 5 s, then answers 503 with nothing read; the next request or poll tries again | The source in the run rail shows "orchestration.db is locked by another process (...); nothing was read, the next request tries again". |
-| A table or column the SQL reads is missing (a file that is not Orca's database, or Orca and Podwatch versions that do not match) | Inside every read transaction, before its first data query, compares the file's column names with the table above (`pragma_table_info`: names, no rows). If one is missing, every data endpoint answers 503 and no data query runs. Never cached: a migration on another connection while Podwatch keeps its connection open is caught by the next request, and the reader recovers on the first request after a repair. | "orchestration.db does not have the tables and columns Podwatch reads (missing: ...), so Podwatch read no data from it. Check that this is Orca's orchestration database and that the Orca and Podwatch versions are compatible." in the run rail and the compact panel; health lists the missing columns and the top bar shows "schema: N missing". |
+| The file is locked by another process | Waits up to 5 s, then answers 503; that request returns no data, and the next request or poll tries again | The source in the run rail shows "orchestration.db is locked by another process (...); this request returned no data, the next one tries again". |
+| A table or column the SQL reads is missing (a file that is not Orca's database, or Orca and Podwatch versions that do not match) | Inside every read transaction, before its first data query, compares the file's column names with the table above (`pragma_table_info`: names, no rows). If one is missing, every data endpoint answers 503 and no data query runs. Never cached: a migration on another connection while Podwatch keeps its connection open is caught by the next request, and the reader recovers on the first request after a repair. | "orchestration.db does not have the tables and columns Podwatch reads (missing: ...), so Podwatch read no data from it. Check that this is Orca's orchestration database and that the Orca and Podwatch versions are compatible." in the run rail and the compact panel; health lists the missing columns and the top bar shows "schema: N missing" (cleared once the board reads again). |
 | Extra tables or columns | Nothing: they are never named in a query | Nothing |
+
+The 503 is the answer of the data endpoints (`/api/snapshot`, `/api/history`, `/api/profiles`, and `/api/events`
+when a stream is opened). Two endpoints are advisory and keep answering 200: `/api/health` reports the problem in
+its body (`ok`, `schema_ok`, `missing`, `error`), and `/api/sources` lists the local source as `live` as long as
+health answers. An event stream that is already open cannot change its status to 503: a poll that fails (locked, or
+the schema no longer matches) sends nothing and is tried again a second later, and the stream keeps sending its
+`: ping` every 15 s. The board learns of the problem on its next snapshot (after a reconnect or a run change), and
+the compact panel reads its snapshot again when its stream of the local source reconnects after a failure.
 
 What the schema check covers: it checks table and column **names**, not what kind of object carries them. The
 guarantee that only the listed tables and columns are read holds for a genuine Orca schema, where these names are

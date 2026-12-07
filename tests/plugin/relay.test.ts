@@ -559,6 +559,30 @@ test('the compact panel\'s watcher: a silent stream is ended, reported and retri
   assert.equal(posts.filter((p) => p.payload.connected === false).length, 1, 'a stopped watcher reports nothing')
 })
 
+test('the compact panel\'s watcher: a local stream that connects after a 503 makes the panel re-read its snapshot', async () => {
+  const timers = fakeTimers()
+  const server = sseServer()
+  let calls = 0
+  const fetchImpl = (async (url: string, init?: RequestInit) => {
+    if (++calls === 1) return new Response(JSON.stringify({ error: 'orchestration.db does not have the tables and columns Podwatch reads' }), { status: 503 })
+    return (server.fetchImpl as typeof fetch)(url, init)
+  }) as typeof fetch
+  const posts: { event: string; payload: any }[] = []
+  const orca = { panels: { post: (event: string, payload: any) => posts.push({ event, payload }) } }
+  const local = { id: 's1', label: 'This desktop', address: 'local', kind: 'local' as const }
+  const w = new Watcher(orca as any, local, { fetch: fetchImpl, timers })
+  w.watch('active')
+  await tick()
+  assert.deepEqual(posts.map((p) => [p.event, p.payload.connected]), [['board.stream', false]])
+  timers.advance(1000)  // first retry: the database was repaired
+  await tick()
+  timers.advance(1000)  // the change debounce
+  await tick()
+  assert.deepEqual(posts.map((p) => p.event), ['board.stream', 'board.stream', 'board.changed'])
+  assert.equal(posts[1].payload.connected, true)
+  w.stop()
+})
+
 test('the compact panel\'s watcher reports a refused connection by its cause', async () => {
   const timers = fakeTimers()
   const posts: { event: string; payload: any }[] = []
