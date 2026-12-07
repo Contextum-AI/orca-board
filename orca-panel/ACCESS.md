@@ -19,7 +19,10 @@ How it is opened (`src/local/reader.ts`):
 
 The worker also registers one pure SQL function, `title_pattern`, which the profile queries group by. Besides the
 database, it reads only its own folder: `shared/sql/*.sql` and `shared/redact.json`. It writes nothing to the
-database and saves no file of its own. The `.orcaboard` editor reads the one file the user opens in it (`run`,
+database. When `orchestration.db` is in WAL mode, SQLite itself also reads its `orchestration.db-wal` and
+`orchestration.db-shm` files beside it, as for any reader (and can create them if they are missing and the folder
+is writable: [SQLite's notes on read-only WAL databases](https://sqlite.org/wal.html#read_only_databases)).
+Section 5 lists what the plugin keeps and logs. The `.orcaboard` editor reads the one file the user opens in it (`run`,
 `source`, `baseUrl`) through Orca's editor API.
 
 ### The SQL files and what each reads
@@ -61,7 +64,15 @@ reader adds only run, id and time filters, `ORDER BY` and a `LIMIT` around them 
 Of `worker_dispatches.start_options` (JSON) only `$.launch.effective.agent` and `$.launch.effective.model` are used.
 
 In all, these ten tables and only these columns (`REQUIRED_COLUMNS` in `src/local/board.ts`), plus the optional
-`dispatch_contexts.assignee_orca_session_id`. Any other table or column in the file is never read.
+`dispatch_contexts.assignee_orca_session_id`, are the **data rows** the plugin reads; any other table or column is
+never read. The table above lists the columns each file names; the reader's own filters and ordering also use the
+implicit `rowid` of `tasks`, `dispatch_contexts` and `decision_gates` to order rows, and `json_each` to filter tasks
+by a list of ids.
+
+Besides rows, SQLite reads the schema (`sqlite_schema`) to run any query, and the reader reads **metadata**: the
+column names of each of the ten tables (`table_columns.sql`, `pragma_table_info`), which lists every column of those
+tables, extra ones included. It compares them with the list above and sends only the missing names on
+(`/api/health` `missing`, and the 503 text), never the extra ones.
 
 | Table | Columns |
 |---|---|
@@ -78,22 +89,36 @@ In all, these ten tables and only these columns (`REQUIRED_COLUMNS` in `src/loca
 
 ## 2. What redaction strips before data reaches the page
 
-Every string the local reader answers (message bodies and subjects, task specs and results, gate questions,
-everything) passes through the patterns in `shared/redact.json` (`src/local/redact.ts`) before it leaves the
-worker. There is no setting to turn this off. Each match becomes `[redacted:<kind>]`:
+The local reader's order: it reads the rows, cuts each message body to 4000 characters, builds the JSON answer, and
+then passes every **string value** of that answer (message bodies and subjects, task specs and results, gate
+questions, everything) through the patterns in `shared/redact.json`, in their order (`src/local/redact.ts`
+`scrub`), before it leaves the worker. There is no setting to turn this off. Each match becomes `[redacted:<kind>]`:
 
 - `private-key`: a PEM private key block (to the end of the text when its END line was cut off);
 - `url-credentials`: the `user:password` in `scheme://user:password@host` (scheme and host stay);
 - `anthropic-key`, `openai-key`, `github-token` (classic and fine-grained), `aws-access-key`, `slack-token`,
   `google-api-key`: those providers' key shapes;
 - `jwt`: a JSON Web Token;
-- `bearer-token`: the token after `Bearer`;
-- `aws-secret-key`: the value of `aws_secret_access_key = ...`;
+- `bearer-token`: the token after `Bearer` (16 characters or more);
+- `aws-secret-key`: the 40-character value of `aws_secret_access_key = ...`;
 - `secret`: the value of any `NAME=value` or `NAME: value` whose name contains TOKEN, SECRET, PASSWORD, PASSWD,
-  API_KEY, ACCESS_KEY or PRIVATE_KEY.
+  API_KEY, ACCESS_KEY or PRIVATE_KEY, when the value is at least 8 characters and not only digits (so
+  `max_tokens=200` stays readable).
 
-Message bodies are also cut to 4000 characters. A board server redacts its answers itself with the same file (unless
-whoever runs it starts it with `--no-redact`); the worker passes those answers on as they are.
+What it does not cover:
+
+- **Object keys.** Only values are scrubbed. A few keys come from data: the task-status and message-type counts are
+  keyed by status and type, and the profiles group dispatches by agent name and by a pattern made from task titles
+  (`title_pattern`). Those keys are passed on as they are.
+- **The body cap comes first.** A secret that the 4000-character cut splits may leave a start too short to match a
+  pattern, which then stays visible (a private key block is masked to the end either way).
+- **The first answer of `/api/events`.** When a stream cannot open, its JSON error (an unknown run, a bad `since`,
+  the schema 503, or SQLite's error text) is sent without the scrubber; it carries the reader's own messages and
+  SQLite's, never rows. Every event of an open stream is scrubbed.
+- **Shapes the patterns do not know.** Redaction masks the listed shapes only.
+
+A board server redacts its answers itself with the same file (unless whoever runs it starts it with `--no-redact`);
+the worker passes those answers on as they are.
 
 ## 3. Network destinations
 
@@ -150,4 +175,20 @@ What the schema check covers: it checks table and column **names**, not what kin
 guarantee that only the listed tables and columns are read holds for a genuine Orca schema, where these names are
 ordinary tables. A file that someone built with views or tables of the same names would be queried like Orca's (the
 queries also rely on the implicit `rowid` of `tasks`, `dispatch_contexts` and `decision_gates` for ordering). The
-worker reads only the file Orca's own data folder holds (section 1), so such a file would have to be put there.
+worker reads only the one file section 1 names, so such a file would have to be put there.
+
+## 5. What the plugin keeps and logs
+
+Nothing of this leaves the computer through the plugin.
+
+- **Board preferences, in the full board's local storage** (the frame's `localStorage`):
+  `orca-board.showDone` (whether finished work is shown, `1` or `0`) and `orca-board.railOpen` (which folded groups
+  of the run rail are open, a list of state names such as `done`).
+- **The compact panel's run choice**, kept by Orca for the plugin (`atom('run', …, { persist: 'plugin' })` in
+  `src/panel.tsx`): `active`, or `<source id>~<run id>`.
+- **The Show in Orca diagnostic line**, written to the plugin log (`orca plugin logs contextum-ai.board-panel`) on each
+  click (`src/jump.ts`): the agent's kind, its terminal handles and worktree path as the view sent them, the
+  terminals tried and Orca's answer, the number and host ids of the workspaces Orca listed, up to five workspaces
+  whose path or id ends like the worktree, the matched workspaces (id, path, host id), and up to ten terminals per
+  workspace looked at (id and title).
+- **The database path**, in the local source's `/api/health` answer (`db`) to the plugin's own views.
