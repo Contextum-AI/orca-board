@@ -7,6 +7,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.7] - 2026-12-07
+
+The plugin folder reads as plain source for the plugin directory's review, with no change to what Podwatch does or the access it asks for.
+
+- plugin: `orca-panel/ACCESS.md`, linked from the plugin README, lists what the worker reads and where data goes:
+  the one file it opens (`orchestration.db` in the folder `ORCA_USER_DATA_PATH` names; `node:sqlite` read-only,
+  `PRAGMA query_only`, SELECT only), each SQL file in `shared/sql/` with the tables and columns it reads, what
+  `redact.json` strips, the network destinations (the addresses in Board sources only) and the host calls behind
+  Show in Orca. `tests/plugin/access.test.ts` holds it to the code on the synthetic fixture: one file, only the listed
+  tables (an extra table of credential-looking rows never reaches an answer), message bodies redacted.
+- plugin: a database without a table or column the SQL reads gets one clear answer, "orchestration.db does not have
+  the tables and columns Podwatch reads (missing: …), so Podwatch read nothing from it", from every endpoint but
+  health, checked before any data query (it used to run the queries until SQLite failed on one). A locked file says
+  so. The compact panel shows the source's own error.
+- plugin: `shared/static/vendor/d3.js` is formatted source: `dev/d3/build.mjs` turns every kind of minification off
+  by name and lays the bundle out with Prettier 3.10.1 (pinned), 6276 lines, the longest 147 characters (was 1012).
+  The build gives the same file from any folder.
+- plugin: `redact.json` has one pattern per line (same content).
+- plugin: inside `orca-panel/` the plugin is Podwatch and the server it talks to is "the Orca Board server" or "a
+  board server" (README, log lines, error messages, the page's setup card). The package, the `orca-board` command,
+  the plugin id and the catalog key keep their names.
+- plugin: 65 files, 1.07 MB (was 64 files, 1.04 MB).
+
 ## [0.4.6] - 2026-12-01
 
 Runs started from inside a worker are drawn under that worker, and link back to the run they came from.
@@ -328,7 +351,8 @@ First public release.
 - Hardened systemd user unit.
 - Documentation, licence (MIT) and community files.
 
-[Unreleased]: https://github.com/Contextum-AI/orca-board/compare/v0.4.6...HEAD
+[Unreleased]: https://github.com/Contextum-AI/orca-board/compare/v0.4.7...HEAD
+[0.4.7]: https://github.com/Contextum-AI/orca-board/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/Contextum-AI/orca-board/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/Contextum-AI/orca-board/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/Contextum-AI/orca-board/compare/v0.4.3...v0.4.4
