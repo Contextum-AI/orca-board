@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- server: `orca-board --tui` shows the board in the terminal: every live run, the workers running now (agent, state,
+  run time, retry and error marks), the decision gates waiting on you and the newest messages, redrawn every
+  `--interval` seconds (default 2) until Ctrl-C. Standard library only (ANSI escapes, no curses), redacted like the
+  API, one plain frame when piped. Works with `--demo`.
+
 ## [0.4.7] - 2026-12-07
 
 The plugin folder reads as plain source for the plugin directory's review, with no change to what Podwatch does or the access it asks for.
