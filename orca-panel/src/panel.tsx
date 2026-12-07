@@ -99,7 +99,7 @@ export default function Panel() {
       ))}
       {failed.length ? (
         <Row gap="sm" wrap>
-          <Text muted size="xs">{`Change the addresses in ${SETTINGS_PATH}.`}</Text>
+          {failed.some((s) => s.address !== 'local') ? <Text muted size="xs">{`Change the addresses in ${SETTINGS_PATH}.`}</Text> : null}
           <Button icon="refresh" onPress={() => void follow()}>
             Retry
           </Button>
