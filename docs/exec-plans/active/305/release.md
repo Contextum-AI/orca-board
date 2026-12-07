@@ -88,6 +88,18 @@ Checks after the fixes: Node plugin tests 161 passed; `tests/test_plugin_folder.
 `test_xplat.py` 77 passed; `sync_plugin.py --check` clean; d3 rebuild as CI runs it clean; `orca plugin validate`
 ok; inspect as above.
 
+## Re-check fixes (lap 2, re-check of 69e7d8e)
+
+The re-check confirmed P1-1 and P1-3 fixed and P1-4 and P1-5 adequate, and left three small items, fixed in one commit:
+
+- The board's schema badge: `scheduleReconnect`'s catch now runs `checkHealth()` on the first failure
+  (`if (!apiDown)`), as `focusRun` does (`orca_board/static/index.html`, re-synced).
+- ACCESS.md section 3: the sentence "Only someone who controls a server the user listed can do that." is gone.
+- ACCESS.md section 5: everything listed is kept locally; the compact run choice, when it names a run on a board
+  server, is sent back to that source as `run=<run id>` in its `/api/snapshot` and `/api/events` requests.
+
+Checks: `sync_plugin.py --check` clean, `tests/test_plugin_folder.py` 5 passed, Node plugin tests 161 passed.
+
 ## Next (the owner's decision, after the directory maintainers answer)
 
 - Merge the PR (rebase-merge), then tag the version commit: `git tag -a v0.4.7 -m v0.4.7 && git push origin v0.4.7`.

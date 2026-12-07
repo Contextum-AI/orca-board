@@ -2488,6 +2488,7 @@ function scheduleReconnect() {
       connect();
     } catch (e) {
       setConn('offline');
+      if (!apiDown) checkHealth();
       apiDown = true; showNoServer();
       scheduleReconnect();
     }
