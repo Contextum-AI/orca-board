@@ -124,7 +124,7 @@ class Parity(unittest.TestCase):
 
     def compare(self, cases):
         js = subprocess.run([NODE, "-e", NODE_SCRIPT, os.path.join(ROOT, "orca_board", "static", "index.html")],
-                            input=json.dumps(cases), capture_output=True, text=True, timeout=60)
+                            input=json.dumps(cases), capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(js.returncode, 0, js.stderr)
         js_out = normal(json.loads(js.stdout))
         py_out = normal([python_side(c) for c in cases])
