@@ -1,5 +1,5 @@
-// The panel <-> worker contract, declared once: src/panel.tsx and src/worker.ts both read it.
-// The worker is the only part that reads board data: from Orca Board servers (docs/reference/api.md)
+// Podwatch's panel <-> worker contract, declared once: src/panel.tsx and src/worker.ts both read it.
+// The worker is the only part that reads board data: from board servers (the Orca Board server, docs/reference/api.md)
 // and, for the built-in local source, from this desktop's orchestration.db (src/local/). No view
 // reaches the network or orchestration.db. The full board page (index.html) is plain
 // JavaScript and calls the board.get / board.stream.* requests by name.

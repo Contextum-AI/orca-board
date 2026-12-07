@@ -93,7 +93,7 @@ export default function Panel() {
   return (
     <Stack gap="md">
       {failed.map((s) => (
-        <Callout key={s.id} tone="danger" title={`${s.label}: Orca Board not reachable`} icon="error">
+        <Callout key={s.id} tone="danger" title={`${s.label}: board server not reachable`} icon="error">
           <Text size="sm">{s.snapshot.ok ? '' : s.snapshot.error}</Text>
         </Callout>
       ))}

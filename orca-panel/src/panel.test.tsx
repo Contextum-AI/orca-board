@@ -17,7 +17,7 @@ const snapshot = {
 const overview = {
   sources: [
     { id: 's1', label: 'Desktop', address: 'http://127.0.0.1:8519', snapshot },
-    { id: 's2', label: 'Remote', address: 'https://board.example.ts.net', snapshot: { ok: false, baseUrl: 'https://board.example.ts.net', error: 'board server not reachable at https://board.example.ts.net (fetch failed). Check that Orca Board runs there, or change it in Settings → Plugins → Podwatch → Board sources.' } }
+    { id: 's2', label: 'Remote', address: 'https://board.example.ts.net', snapshot: { ok: false, baseUrl: 'https://board.example.ts.net', error: 'board server not reachable at https://board.example.ts.net (fetch failed). Check that an Orca Board server runs there, or change it in Settings → Plugins → Podwatch → Board sources.' } }
   ]
 }
 
@@ -31,7 +31,7 @@ test('draws each source, the run lineage and messages, marks an unreachable sour
   })
   const view = await mount(panel, { host })
   assert.ok(view.find({ text: '1 gate open' }))
-  assert.ok(view.find({ text: 'Remote: Orca Board not reachable' }))
+  assert.ok(view.find({ text: 'Remote: board server not reachable' }))
   await view.post('board.changed', { source: 's1', run: 'active' })
   assert.equal(reads >= 2, true)
   assert.deepEqual(view.errors, [])

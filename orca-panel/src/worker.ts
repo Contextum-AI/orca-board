@@ -373,7 +373,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   const availability: LocalAvailability = { available: !!made.reader, reason: made.reason }
   if (made.reason) {
     const log = (orca as unknown as { log?: (message: string) => void }).log
-    log?.call(orca, `Orca Board: ${made.reason}; a "local" Board sources entry reads ${DEFAULT_BASE_URL} instead (start it with uvx orca-board)`)
+    log?.call(orca, `Podwatch: ${made.reason}; a "local" Board sources entry reads the Orca Board server at ${DEFAULT_BASE_URL} instead (start it with uvx orca-board)`)
   }
   const sources = () => readSources(orca, availability)
   const fetchFn = routingFetch(local)

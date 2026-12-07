@@ -1116,7 +1116,7 @@ function boardTransport(win, relay) {
     const text = d && d.content && d.content.kind === 'text' ? String(d.content.text || '') : '';
     let j = {};
     if (text.trim()) {
-      try { j = JSON.parse(text); } catch (e) { console.warn('Orca Board: this .orcaboard file is not JSON; using the defaults'); }
+      try { j = JSON.parse(text); } catch (e) { console.warn('Podwatch: this .orcaboard file is not JSON; using the defaults'); }
     }
     if (!j || typeof j !== 'object' || Array.isArray(j)) j = {};
     const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
@@ -1130,7 +1130,7 @@ function boardTransport(win, relay) {
         const key = JSON.stringify(cfg);
         // Editing the file (run, source or baseUrl) restarts the board with the new settings.
         if (typeof doc.onDidChange === 'function') doc.onDidChange((nd) => { if (JSON.stringify(readFile(nd)) !== key) win.location.reload(); });
-      } catch (e) { console.warn('Orca Board: cannot read the .orcaboard file; using the defaults', e); }
+      } catch (e) { console.warn('Podwatch: cannot read the .orcaboard file; using the defaults', e); }
     }
     // "Show in Orca": the plugin's worker says whether this Orca lets it focus a terminal (an older
     // plugin worker has no such request: no action).
@@ -2388,7 +2388,7 @@ function showNoServer() {
   const box = $('#empty');
   const switchHint = net.localHint && net.localHint() ? LOCAL_HINT : '';
   if (!(net.firstRun && net.firstRun())) {
-    box.textContent = 'Cannot reach the Orca Board API.' + (net.hint() ? ' ' + net.hint() : '') + (switchHint ? ' ' + switchHint : '');
+    box.textContent = 'Cannot reach the Orca Board server.' + (net.hint() ? ' ' + net.hint() : '') + (switchHint ? ' ' + switchHint : '');
     return;
   }
   const card = el('div', 'setup');
@@ -2400,7 +2400,7 @@ function showNoServer() {
   const at = DEFAULT_LOCAL.replace('http://', '');
   const why = net.fallback ? net.fallback() : '';
   card.append(
-    el('h2', null, 'Start Orca Board on this computer'),
+    el('h2', null, 'Start the Orca Board server on this computer'),
     el('p', null, why
       ? 'This Orca cannot read its runs itself (' + why + '), so the plugin reads them from a small board server on this computer. None answers at ' + at + ' yet.'
       : 'Board sources reads a board server on this computer, and none answers at ' + at + ' yet.'),
@@ -2438,7 +2438,7 @@ function connect() {
   es = src;
   const g = guard = net.inOrca ? null : staleGuard(window, STALE_MS, probeHealth, () => {
     if (es !== src) return;
-    console.warn('Orca Board: no event for ' + STALE_MS / 1000 + ' s and /api/health does not answer; reconnecting');
+    console.warn('Podwatch: no event for ' + STALE_MS / 1000 + ' s and /api/health does not answer; reconnecting');
     src.close(); es = null; guard = null;
     scheduleReconnect();
   });
