@@ -100,11 +100,11 @@ The re-check confirmed P1-1 and P1-3 fixed and P1-4 and P1-5 adequate, and left 
 
 Checks: `sync_plugin.py --check` clean, `tests/test_plugin_folder.py` 5 passed, Node plugin tests 161 passed.
 
-## Next (the owner's decision, after the directory maintainers answer)
+## Release
 
-- Merge the PR (rebase-merge), then tag the version commit: `git tag -a v0.4.7 -m v0.4.7 && git push origin v0.4.7`.
-- At the tagged commit, `orca plugin release-entry orca-panel` for a second PR "release: add the 0.4.7 catalog
-  entry", the same shape as PR #31. Not done here.
+The owner tagged `v0.4.7` on `ee22269`. The inspect output above is from before the lap 2 fixes; at the tag it is
+65 files, 1,076,324 bytes, content hash `79265587509b8241dd47a2ad6a41a862d7db83ad5c99390f5293cb5c986cd2c7`, the
+numbers in the catalog entry. Plan close-out: [`../305.md`](../305.md).
 
 ## Decisions
 
