@@ -1,11 +1,16 @@
-# Orca Board plugin (experimental)
+# Podwatch (experimental)
 
-The Orca plugin `board-panel` ("Podwatch"). This folder is the plugin folder, the only part of the repository Orca
-installs: its manifest is [`orca-plugin.json`](orca-plugin.json). The full-board views load the board page from
-`shared/static/index.html`, a byte-for-byte copy of [`../orca_board/static/index.html`](../orca_board/static/index.html).
-`shared/` also holds d3, the SQL and the redaction patterns; `python3 ../dev/sync_plugin.py` writes the copies after
-a change to the originals, and `tests/test_plugin_folder.py` fails while one is stale. The plain-Node tests are in
+Podwatch is the Orca plugin of [Orca Board](../README.md): plugin id `board-panel`, display name Podwatch. It draws
+the live task tree of Orca orchestration runs, read from this desktop's own Orca and from Orca Board servers. This
+folder is the plugin folder, the only part of the repository Orca installs: its manifest is
+[`orca-plugin.json`](orca-plugin.json). The full-board views load the board page from `shared/static/index.html`, a
+byte-for-byte copy of [`../orca_board/static/index.html`](../orca_board/static/index.html). `shared/` also holds d3,
+the SQL and the redaction patterns; `python3 ../dev/sync_plugin.py` writes the copies after a change to the
+originals, and `tests/test_plugin_folder.py` fails while one is stale. The plain-Node tests are in
 [`../tests/plugin/`](../tests/plugin/), so they are not installed.
+
+What the plugin reads, where data goes, and what it does when the database is missing or unexpected:
+[ACCESS.md](ACCESS.md).
 
 User guide: [docs/guides/orca-panel.md](../docs/guides/orca-panel.md).
 
@@ -20,7 +25,7 @@ User guide: [docs/guides/orca-panel.md](../docs/guides/orca-panel.md).
 | Setting **Board sources** (`sources`, multiline string) | | Where to read runs from, one `label = address` per line; default `This desktop = local` |
 
 Access requested: `trusted-worker` execution (the worker reads this desktop's `orchestration.db` read-only and makes
-HTTP requests to the board servers), `settings:own` (it reads Board sources), and `workspace:read` plus
+HTTP requests to the board servers; the full list is in [ACCESS.md](ACCESS.md)), `settings:own` (it reads Board sources), and `workspace:read` plus
 `workspace:write` for Show in Orca only (`src/jump.ts`: `workspace.list`, `terminal.list`, `terminal.focus`,
 `workspace.open`, called when someone clicks the action). Nothing else: reading Orca's own data folder needs no
 capability of its own.
@@ -37,7 +42,7 @@ capability of its own.
   `orca_board/board_sql.py` row for row, and `reader.ts` answers the API endpoints and the event stream (a port of the
   server's change feed: 1 s polls in one read transaction each, `: ping` every 15 s) as a `fetch` for `local/api/...`
   URLs. `index.ts` feature-detects `node:sqlite` (`process.getBuiltinModule`) and builds the routing `fetch` the
-  relay and the compact panel use. `test/local.test.ts` checks it against `tests/golden/`.
+  relay and the compact panel use. `tests/plugin/local.test.ts` checks it against `tests/golden/`.
 - **`src/relay.ts`** holds the address rules (`boardOrigin`: loopback `http` on any port, or `https` with a host
   name, no path, query or credentials), parses the setting (`parseSources`) and is the full board's transport.
   `board.sources` lists the sources. `board.get` makes one GET of an allowlisted endpoint (`/api/health`,
@@ -62,7 +67,7 @@ capability of its own.
 - **`src/jump.ts`** is Show in Orca: `board.focusAgent` takes what a view knows about an agent (terminal handles,
   worktree, task title) and tries `terminal.focus`, then the workspace with the worktree's path and its terminal,
   then `workspace.open`; `board.canJump` tells the views whether to offer it (`orca.host.has('terminal.focus')`).
-  The worker and page tests are `test/jump.test.ts` and `test/jump-page.test.ts`.
+  The worker and page tests are `tests/plugin/jump.test.ts` and `tests/plugin/jump-page.test.ts`.
 
 Board sources defaults to `This desktop = local`, the built-in local source (address `local`). The 0.3 default,
 `This desktop = http://127.0.0.1:8510`, is still read as it is from an existing setting, and a `local` entry falls

@@ -37,7 +37,7 @@ names starting with "Orca" for its own plugins). It adds:
   read-only, from the data folder Orca tells it (`ORCA_USER_DATA_PATH`); no Python, no server, no port. It uses
   `node:sqlite`, which is built into the Node that current Orca runs plugin workers on (Node 24). On an older Orca
   without it, the plugin falls back to a board server at `http://127.0.0.1:8510` and says so (see
-  [troubleshooting](#first-run-start-orca-board-on-this-computer)).
+  [troubleshooting](#first-run-start-the-orca-board-server-on-this-computer)).
 - **A board server only for another Orca**: an Orca on an SSH host, a remote runtime, or headless `orca serve` keeps
   its own database, which this desktop cannot read. Run `orca-board` there and add it to Board sources
   ([when you still want a server](#when-you-still-want-a-board-server)).
@@ -449,7 +449,7 @@ With the built-in source there is nothing to start. Until Orca has run an orches
 itself once Orca creates the file. If it stays empty while Orca runs orchestrations, check `orca plugin logs
 board-panel` and that Board sources says `local`.
 
-### First run: "Start Orca Board on this computer"
+### First run: "Start the Orca Board server on this computer"
 
 This card is only for a board server on this computer that has never answered: Board sources reads
 `http://127.0.0.1:8510` (a setting saved with 0.3.x, or your choice), or this Orca cannot run the built-in reader and
@@ -473,14 +473,14 @@ callout. The ones about a server that does not answer end with a link to this se
 
 | Message starts with | Cause | Fix |
 |---|---|---|
-| `Orca Board is not running at 127.0.0.1:8510 (nothing accepts connections there)` | Nothing listens at that address (connection refused): the board server was never started, or it exited, for example because the terminal it ran in was closed | Start it: `uvx orca-board`, or run it as a [service](run-as-a-service.md). If it runs on another port, change the address in **Board sources** |
-| `Orca Board is not running at <host> … Start it on that machine` | The same for a remote `https` source: the host answers, but nothing accepts the connection | Start the board on that host, and check the proxy or VPN serve in front of it |
+| `The Orca Board server is not running at 127.0.0.1:8510 (nothing accepts connections there)` | Nothing listens at that address (connection refused): the board server was never started, or it exited, for example because the terminal it ran in was closed | Start it: `uvx orca-board`, or run it as a [service](run-as-a-service.md). If it runs on another port, change the address in **Board sources** |
+| `The Orca Board server is not running at <host> … Start it on that machine` | The same for a remote `https` source: the host answers, but nothing accepts the connection | Start the board on that host, and check the proxy or VPN serve in front of it |
 | `The board server at … accepted the connection but did not answer for 20 s` | A process holds the port but does not answer: the job is suspended (`Ctrl+Z`, a stopped process), the process hangs, or the database stays locked for a long time | Bring the job back (`fg`) or restart the board. If it keeps happening, run it with `ORCA_BOARD_LOG=1` and check its output |
 | `no data from the board server at … for 45 s` | An open live stream stopped bringing data. The server pings every 15 s, so three missed pings mean it stopped or the connection broke (a suspended job, a laptop that slept, a dropped tunnel) | Nothing to do if it recovers: the board reconnects by itself and catches up. If it repeats, see the line above |
 | `board server not reachable at … (fetch failed: ENOTFOUND)` | The host name does not resolve | Check the address in **Board sources** and that the VPN is up |
 | `board server not reachable at … (<other detail>)` | Any other network error, such as a certificate the desktop does not trust | The detail names it. For a private certificate authority see [How it works](#how-it-works-and-what-it-can-reach) |
 | `address not allowed: "…"` | The Board sources entry breaks the [address rules](#board-sources) | Fix the entry in **Board sources** (`local`, loopback `http` or `https` with a host name) |
-| `This Orca cannot read its runs itself (node:sqlite …)` (setup card), `Orca Board: node:sqlite is not available …` (plugin log) | This Orca's plugin workers run on a Node without `node:sqlite`, so `local` reads `http://127.0.0.1:8510` instead | Update Orca, or start a board server: `uvx orca-board` |
+| `This Orca cannot read its runs itself (node:sqlite …)` (setup card), `Podwatch: node:sqlite is not available …` (plugin log) | This Orca's plugin workers run on a Node without `node:sqlite`, so `local` reads `http://127.0.0.1:8510` instead | Update Orca, or start a board server: `uvx orca-board` |
 | `… answered 503` with `database: …` (built-in source) | SQLite could not read `orchestration.db`: locked for longer than 5 s, or damaged | Usually passes on the next poll. If it stays, check the file Orca's data folder holds and `orca plugin logs board-panel` |
 | `… answered 421` | The board server refuses the `Host` the plugin uses | Start it with `--allow-host <host[:port]>` ([remote access](remote-access.md)) |
 | `… answered 503` / `too many event streams` | The server holds its maximum of 16 event streams | Close unused board tabs; with `ORCA_BOARD_LOG=1` the server logs each stream opened and closed with the number open |

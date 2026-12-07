@@ -311,7 +311,7 @@ test('a server error and a refused connection both end the stream with an error 
   const down = relayWith(async () => { throw refused() })
   await down.relay.open({ stream: 'es1' }, 'f')
   await tick(10)
-  assert.match(down.posts[0].payload.error, /^Orca Board is not running at 127\.0\.0\.1:8519 .*uvx orca-board.*Board sources/)
+  assert.match(down.posts[0].payload.error, /^The Orca Board server is not running at 127\.0\.0\.1:8519 .*uvx orca-board.*Board sources/)
 })
 
 test('closing or reopening a stream aborts its connection; streams nobody keeps are swept', async () => {
@@ -420,7 +420,7 @@ test('the error text is keyed on the cause and says what to do', async () => {
   const local = relayWith(async () => { throw refused() })
   const a = await local.relay.get({ path: '/api/health' })
   assert.equal(a.status, 0)
-  assert.equal(a.error, `Orca Board is not running at 127.0.0.1:8519 (nothing accepts connections there). Start it with \`uvx orca-board\` in a terminal, or change it in Settings → Plugins → Podwatch → Board sources. Help: ${GUIDE_URL}`)
+  assert.equal(a.error, `The Orca Board server is not running at 127.0.0.1:8519 (nothing accepts connections there). Start it with \`uvx orca-board\` in a terminal, or change it in Settings → Plugins → Podwatch → Board sources. Help: ${GUIDE_URL}`)
 
   const slow = relayWith(async () => { throw timedOut() })
   const b = await slow.relay.get({ path: '/api/health' })
@@ -429,9 +429,9 @@ test('the error text is keyed on the cause and says what to do', async () => {
   const remote = relayWith(async (url) => { throw new URL(url).host === 'down.example.ts.net' ? notFound() : refused() }, undefined,
     'Remote = https://down.example.ts.net\nOther = https://up.example.ts.net')
   const c = await remote.relay.get({ path: '/api/health', source: 's1' })
-  assert.match(c.error!, /^board server not reachable at https:\/\/down\.example\.ts\.net \(fetch failed: ENOTFOUND\)\. Check that Orca Board runs there/)
+  assert.match(c.error!, /^board server not reachable at https:\/\/down\.example\.ts\.net \(fetch failed: ENOTFOUND\)\. Check that an Orca Board server runs there/)
   const d = await remote.relay.get({ path: '/api/health', source: 's2' })
-  assert.match(d.error!, /^Orca Board is not running at up\.example\.ts\.net .*Start it on that machine, or change it/, 'no local command for a remote host')
+  assert.match(d.error!, /^The Orca Board server is not running at up\.example\.ts\.net .*Start it on that machine, or change it/, 'no local command for a remote host')
   assert.doesNotMatch(d.error!, /uvx/)
 
   const pinned = await local.relay.get({ path: '/api/health', baseUrl: 'http://127.0.0.1:8520' })
@@ -567,6 +567,6 @@ test('the compact panel\'s watcher reports a refused connection by its cause', a
   w.watch('active')
   await tick()
   assert.equal(posts[0].payload.connected, false)
-  assert.match(posts[0].payload.error, /^Orca Board is not running at 127\.0\.0\.1:8519/)
+  assert.match(posts[0].payload.error, /^The Orca Board server is not running at 127\.0\.0\.1:8519/)
   w.stop()
 })

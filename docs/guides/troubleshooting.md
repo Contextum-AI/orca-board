@@ -26,7 +26,7 @@ with your Orca version and the `missing` list.
 - Wrong database: compare `db` in `/api/health` with the database your Orca uses.
 - A run with no tasks: the tree shows only the coordinator until it dispatches.
 
-## "Cannot reach the Orca Board API"
+## "Cannot reach the Orca Board server"
 
 The page loaded but the server stopped, or a proxy is in between. The page reconnects on its own once the server is
 back. Behind a proxy, make sure it does not buffer `/api/events` (see [remote access](remote-access.md)).

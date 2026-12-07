@@ -68,7 +68,7 @@ function fakeFrame(opts: { sources?: any[]; document?: unknown; activity?: Recor
     }
     if (name === 'board.get') {
       const src = input.baseUrl ? 'pinned' : input.source
-      if (down.has(src)) return { status: 0, text: '', error: `board server not reachable at ${address[src]} (fetch failed). Check that Orca Board runs there, or change it in Settings → Plugins → Podwatch → Board sources.` }
+      if (down.has(src)) return { status: 0, text: '', error: `board server not reachable at ${address[src]} (fetch failed). Check that an Orca Board server runs there, or change it in Settings → Plugins → Podwatch → Board sources.` }
       const who = label[src] ?? 'Pinned'
       if (input.path === '/api/sources') {
         const list = opts.serverSources?.[src]

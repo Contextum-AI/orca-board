@@ -237,13 +237,13 @@ export function unreachable(target: Target, err: unknown): string {
   const host = target.address.replace(/^https?:\/\//, '')
   if (kind === 'refused') {
     const start = isLoopback(target.address) ? `Start it with \`${START_COMMAND}\` in a terminal` : 'Start it on that machine'
-    return `Orca Board is not running at ${host} (nothing accepts connections there). ${start}, or ${target.fix}. Help: ${GUIDE_URL}`
+    return `The Orca Board server is not running at ${host} (nothing accepts connections there). ${start}, or ${target.fix}. Help: ${GUIDE_URL}`
   }
   if (kind === 'timeout') {
     return `The board server at ${host} accepted the connection but did not answer for ${REQUEST_TIMEOUT_MS / 1000} s. ` +
       `It may be stopped (a closed terminal, a suspended job) or busy; restart it, or ${target.fix}. Help: ${GUIDE_URL}`
   }
-  return `board server not reachable at ${target.address} (${detail}). Check that Orca Board runs there, or ${target.fix}. Help: ${GUIDE_URL}`
+  return `board server not reachable at ${target.address} (${detail}). Check that an Orca Board server runs there, or ${target.fix}. Help: ${GUIDE_URL}`
 }
 
 /** The error a stream ends with when it brought no byte for STREAM_SILENCE_MS. */
