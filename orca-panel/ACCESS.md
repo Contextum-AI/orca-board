@@ -97,22 +97,30 @@ whoever runs it starts it with `--no-redact`); the worker passes those answers o
 
 ## 3. Network destinations
 
-The worker makes HTTP requests only to the addresses in the user's own **Board sources** setting
-(Settings → Plugins → Podwatch → Board sources), one `label = address` per line:
+The worker starts HTTP requests only at these addresses:
 
-- `local` (the default, `This desktop = local`) is the database above: no network at all.
-- Any other address must be loopback `http` (`127.0.0.1`, `localhost` or `[::1]`, any port) or `https` with a host
-  name (no IP address), with no path, query or credentials (`boardOrigin` in `src/relay.ts`). Anything else is
-  refused and shown as an error on that line.
+- The user's own **Board sources** setting (Settings → Plugins → Podwatch → Board sources), one `label = address`
+  per line. `local` (the default, `This desktop = local`) is the database above: no network at all. Any other address
+  must be loopback `http` (`127.0.0.1`, `localhost` or `[::1]`, any port) or `https` with a host name (no IP
+  address), with no path, query or credentials (`boardOrigin` in `src/relay.ts`). Anything else is refused and shown
+  as an error on that line.
 - A `.orcaboard` file the user opens may name its own `baseUrl`, under the same rules.
-- On an Orca whose worker runtime has no `node:sqlite`, a `local` line reads `http://127.0.0.1:8510` (a board server
-  on this computer) instead, and the plugin log says so.
+- `http://127.0.0.1:8510` (a board server on this computer) in place of a `local` line, when the built-in reader
+  cannot run in this Orca: its worker runtime has no `node:sqlite`, or the reader fails to start (for example when
+  its `shared/` files cannot be read, `src/local/index.ts` `createLocal`). The plugin log says why.
 
-To those addresses it sends only `GET` requests for the documented endpoints (`/api/health`, `/api/snapshot`,
-`/api/history`, `/api/profiles`, `/api/sources`, `/api/events`), each with only its documented query parameters
-(`GET_ENDPOINTS` in `src/relay.ts`). Nothing else: no telemetry, no update check, no CDN (d3 is in
-`shared/static/vendor/`). The views have no network of their own; they ask the worker. The troubleshooting link on
-the setup card is a link the user may click, opened by Orca, not a request.
+To those addresses it sends only `GET` requests for the documented endpoints, each with only its documented query
+parameters: `/api/health`, `/api/snapshot`, `/api/history`, `/api/profiles` and `/api/sources` (`GET_ENDPOINTS` in
+`src/relay.ts`), and the event stream `/api/events` with `run`, `since` and `source` (`EVENTS_PARAMS`).
+
+These rules check the URL the worker builds, the first request. The requests use `fetch` with its default redirect
+handling (`src/relay.ts` and `src/worker.ts`), so a server at an allowed address can redirect a request to another
+address or path, and the worker follows it. Only someone who controls a server the user listed can do that.
+
+Nothing else: no telemetry, no update check, no CDN (d3 is in `shared/static/vendor/`). The views have no network of
+their own; they ask the worker. The setup card and the error messages name the troubleshooting guide on GitHub
+(`docs/guides/orca-panel.md#troubleshooting`); on the card it is an external link the user may click, which the
+plugin does not fetch.
 
 Orca host API calls, all behind **Show in Orca** (`src/jump.ts`), made only when someone clicks it:
 `workspace.list`, `terminal.list`, `terminal.focus` and `workspace.open` (capabilities `workspace:read` and
