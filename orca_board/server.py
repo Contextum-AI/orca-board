@@ -1136,14 +1136,14 @@ def build_parser():
     return ap
 
 
-def _tui(fetch, args, source):
-    """`--tui`: tui.run over `fetch`, redacted like the API unless --no-redact."""
+def _tui(fetch, fetch_profiles, args, source):
+    """`--tui`: tui.run over a snapshot and a profiles reader, redacted like the API unless --no-redact."""
     if args.interval < 0.5:
         sys.stderr.write("orca-board: --interval must be at least 0.5 seconds\n")
         return 2
     _reconfigure(sys.stdout, encoding="utf-8")
-    scrubbed = fetch if args.no_redact else (lambda rp, n: redact.scrub(fetch(rp, n)))
-    return tui.run(scrubbed, interval=args.interval, source=source)
+    reader = tui.Reader(fetch, fetch_profiles, None if args.no_redact else redact.scrub)
+    return tui.run(reader, interval=args.interval, source=source)
 
 
 def demo_from_env():
@@ -1182,7 +1182,8 @@ def main_demo(args):
         stopping = threading.Event()
         run.start(stopping)
         try:
-            return _tui(lambda rp, n: run.snapshot(rp, n), args, "demo data")
+            return _tui(run.snapshot, lambda rp: run.profiles(rp, thresholds.window(limits), limits),
+                        args, "demo data")
         finally:
             stopping.set()
     if args.once:
@@ -1263,7 +1264,8 @@ def main(argv=None):
             if remotes:
                 sys.stderr.write("orca-board: --tui reads this machine's database only; --source is ignored\n")
             probe = terminals.Probe()
-            return _tui(lambda rp, n: snapshot(conn, rp, n, probe), args, label)
+            return _tui(lambda rp, n: snapshot(conn, rp, n, probe),
+                        lambda rp: profiles(conn, rp, thresholds.window(limits), limits), args, label)
     finally:
         conn.close()
     return serve(path, port, allowed_hosts=allowed, redacted=not args.no_redact,

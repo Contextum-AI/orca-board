@@ -7,10 +7,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-- server: `orca-board --tui` shows the board in the terminal: every live run, the workers running now (agent, state,
-  run time, retry and error marks), the decision gates waiting on you and the newest messages, redrawn every
-  `--interval` seconds (default 2) until Ctrl-C. Standard library only (ANSI escapes, no curses), redacted like the
-  API, one plain frame when piped. Works with `--demo`.
+- server: `orca-board --tui` draws the board in the terminal: the run rail in the page's order, a task tree per
+  active run (workers with agent, state and run time, retries, unmet dependencies, open gates, health flags),
+  finished work folded into "N done" lines (`d` shows it), runs started by runs nested under their worker, the flags
+  with their reasons and the newest messages. Keys to scroll and toggle; one plain view when piped. Standard
+  library only, redacted like the API, works with `--demo`.
+- server: `orca_board/board_logic.py` is the page's board-logic block in Python (tree parents, focus folding, run
+  times, health flags, run states and order); `tests/test_board_logic.py` runs the page's JavaScript in Node on the
+  same snapshots and requires the same results.
 
 ## [0.4.7] - 2026-12-07
 
