@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "board-panel",
   "name": "Podwatch",
-  "version": "0.4.6",
+  "version": "0.4.7",
   "description": "Watch your pod of Orca agents work: the live task tree, workers, gates, messages and replay of orchestration runs, read from this desktop's own Orca (no server needed) and from any number of board servers, as a sidebar panel and as a .orcaboard tab.",
   "author": {
     "name": "Contextum AI & Data Solutions GmbH"

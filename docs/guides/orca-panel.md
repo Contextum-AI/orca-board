@@ -148,7 +148,7 @@ server: the board page and d3 (`shared/static/`), the SQL (`shared/sql/`) and th
 (`shared/redact.json`). Those are byte-for-byte copies of `orca_board/static/`, `orca_board/sql/` and
 `orca_board/redact.json`, which stay the files to edit: after changing one, run `python3 dev/sync_plugin.py` and
 commit both. `tests/test_plugin_folder.py` fails when a copy is stale, and keeps the folder under 1.5 MB and 80
-files (0.4.6: 64 files, 1.0 MB). Before 0.4.5 the whole repository was the plugin (160 files, 5.8 MB), which put
+files (0.4.7: 65 files, 1.07 MB). Before 0.4.5 the whole repository was the plugin (160 files, 5.8 MB), which put
 it into the plugin directory's review for size.
 
 ## Board sources
