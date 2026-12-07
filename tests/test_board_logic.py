@@ -29,7 +29,7 @@ const fs = require('fs'), vm = require('vm');
 const html = fs.readFileSync(process.argv[1], 'utf8');
 const block = /\/\/ board-logic:begin\n([\s\S]*?)\/\/ board-logic:end/.exec(html)[1];
 const ctx = vm.createContext({ Map, Set, Math, Date, JSON, String, Object, Array, Number, isFinite, isNaN });
-vm.runInContext(block + '\nthis.L = { COORD, isDone, effectiveParents, focusPlan, healthFlags, taskSpan, runState, sortRuns, supersededBy };', ctx);
+vm.runInContext(block + '\nthis.L = { COORD, isDone, leftOpen, effectiveParents, focusPlan, healthFlags, taskSpan, runState, sortRuns, supersededBy };', ctx);
 const L = ctx.L;
 const cases = JSON.parse(fs.readFileSync(0, 'utf8'));
 const out = cases.map((c) => {
@@ -42,7 +42,8 @@ const out = cases.map((c) => {
   const { parentOf, spawned } = L.effectiveParents(T, D, byTask);
   const ids = [...T.keys()];
   const done = new Set(ids.filter((id) => L.isDone(T.get(id), byTask.get(id))));
-  const plan = L.focusPlan(ids, parentOf, done, true, new Set(c.expanded || []));
+  const left = L.leftOpen(T, byTask, c.gates, c.now);
+  const plan = L.focusPlan(ids, parentOf, new Set([...done, ...left.keys()]), true, new Set(c.expanded || []));
   const gatesBy = new Map();
   for (const g of c.gates) { const k = g.task_id && T.has(g.task_id) ? g.task_id : L.COORD; if (!gatesBy.has(k)) gatesBy.set(k, []); gatesBy.get(k).push(g); }
   const spans = {};
@@ -51,7 +52,7 @@ const out = cases.map((c) => {
   const sup = L.supersededBy(c.runs);
   const rail = L.sortRuns(c.runs, c.now, sup).map((x) => [x.r.id, Object.assign({}, x.s, x.s.superseded_by ? { superseded_by: x.s.superseded_by.id } : {})]);
   return {
-    parentOf: Object.fromEntries(parentOf), spawned: [...spawned].sort(), done: [...done].sort(),
+    parentOf: Object.fromEntries(parentOf), spawned: [...spawned].sort(), done: [...done].sort(), left: Object.fromEntries(left),
     plan: { hidden: [...plan.hidden].sort(), dim: [...plan.dim].sort(),
             chips: plan.chips.map((ch) => ({ id: ch.id, parent: ch.parent, members: ch.members, roots: ch.roots, expanded: ch.expanded })),
             memberOf: Object.fromEntries(plan.memberOf) },
@@ -68,7 +69,8 @@ def python_side(c):
     parent_of, spawned = L.effective_parents(tasks, c["dispatches"], by_task)
     ids = list(tasks)
     done = {i for i in ids if L.is_done(tasks[i], by_task.get(i))}
-    plan = L.focus_plan(ids, parent_of, done, True, set(c.get("expanded") or []))
+    left = L.left_open(tasks, by_task, c["gates"], c["now"])
+    plan = L.focus_plan(ids, parent_of, done | set(left), True, set(c.get("expanded") or []))
     gates_by = {}
     for g in c["gates"]:
         gates_by.setdefault(g.get("task_id") if g.get("task_id") in tasks else L.COORD, []).append(g)
@@ -82,7 +84,7 @@ def python_side(c):
             st["superseded_by"] = st["superseded_by"]["id"]
         rail.append([r["id"], st])
     return {
-        "parentOf": parent_of, "spawned": sorted(spawned), "done": sorted(done),
+        "parentOf": parent_of, "spawned": sorted(spawned), "done": sorted(done), "left": left,
         "plan": {"hidden": sorted(plan["hidden"]), "dim": sorted(plan["dim"]),
                  "chips": [{k: ch[k] for k in ("id", "parent", "members", "roots", "expanded")} for ch in plan["chips"]],
                  "memberOf": plan["member_of"]},
@@ -143,6 +145,45 @@ class Parity(unittest.TestCase):
                 cases.append(case(snap, prof, now_offset_s=3600, expanded=["chip:__coord"]))
                 cases.append(case(snap, None, now_offset_s=600))
         self.compare(cases)
+
+    def test_left_open_and_open_issues(self):
+        now = "2026-12-07 12:00:00"
+        old, recent = "2026-12-06 01:00:00", "2026-12-07 11:00:00"
+
+        def task(tid, status, created, title=None, deps=None):
+            return {"id": tid, "run_id": "run_x", "parent_id": None, "title": title or tid, "display_name": None,
+                    "status": status, "deps": deps or [], "created_at": created, "completed_at": None}
+
+        tasks = [
+            task("t_old_failed", "failed", old),                       # stale: untouched for 35 h
+            task("t_recent_failed", "failed", recent),                 # stays
+            task("t_redone", "blocked", recent, "Review PR #1"),       # redone by t_redo, though recent
+            task("t_redo", "completed", "2026-12-07 11:30:00", "review pr #1  "),
+            task("t_live", "ready", old),                              # a live worker: stays
+            task("t_gated", "ready", old),                             # a pending gate: stays
+            task("t_waits", "pending", old, deps=["t_recent_failed"]),  # waits on open work: stays
+            task("t_waits_dead", "pending", old, deps=["t_old_failed"]),  # waits on left-open work: left
+            task("t_old_but_worked", "failed", old),                   # its worker ended recently: stays
+            task("T_Case", "failed", old, "ÄBC"),                      # non-ASCII title: no match with 'äbc'
+            task("t_case_done", "completed", recent, "äbc"),
+        ]
+        disp = [{"id": "d1", "task_id": "t_live", "state": "ready", "created_at": old},
+                {"id": "d2", "task_id": "t_old_but_worked", "state": "failed", "created_at": old,
+                 "completed_at": "2026-12-07T10:00:00.000Z"}]
+        gates = [{"id": "g1", "task_id": "t_gated", "status": "pending", "created_at": old}]
+        runs = [{"id": "run_a", "created_at": old, "last_activity": recent, "task_counts": {"failed": 3},
+                 "open_issues": {"failed": 0, "blocked": 0}},
+                {"id": "run_b", "created_at": old, "last_activity": recent, "task_counts": {"failed": 3},
+                 "open_issues": {"failed": 1, "blocked": 0}},
+                {"id": "run_c", "created_at": old, "last_activity": recent, "task_counts": {"failed": 3}}]
+        c = {"tasks": tasks, "dispatches": disp, "gates": gates, "messages": [], "runs": runs, "profile": None,
+             "now": L.t_ms(now), "expanded": []}
+        self.compare([c])
+        left = python_side(c)["left"]
+        self.assertEqual(left, {"t_old_failed": "stale", "t_redone": "redone", "t_waits_dead": "stale",
+                                "T_Case": "stale"})
+        states = {rid: st["state"] for rid, st in python_side(c)["rail"]}
+        self.assertEqual(states, {"run_a": "idle", "run_b": "attention", "run_c": "attention"})
 
     def test_fixture_database(self):
         conn = board_sql.connect(self.db)

@@ -146,6 +146,7 @@ function shapeRun(r: Row, found: Starters | null = null): Json {
     active_workers: r.active_workers,
     pending_gates: r.pending_gates,
     last_activity: secs(r.last_activity),
+    open_issues: truthy(parseJson(r.open_issues)) ? parseJson(r.open_issues) : { failed: 0, blocked: 0 },
     started_by: found ? startedBy(r, found) : null,
     // The Python server probes Orca's live terminals for this; the local reader cannot, so: unknown.
     coordinator_open: null
@@ -616,6 +617,7 @@ export function profiles(c: Conn, runId: string, window = 20, minSamples = 5, sl
   const depths = fan.map((f) => f.deepest || 0)
   const gaps = all(c, profileSql(c.sql.profile_window, c.sql.profile_heartbeat_gaps), [runId, window])
     .map(first).filter((g) => g !== null && g !== undefined && g >= 0)
+  const heartbeats = Number(first(one(c, profileSql(c.sql.profile_window, c.sql.profile_heartbeat_count), [runId, window]))) || 0
 
   const baseline = (m: Map<string, Group>) => {
     const out: Record<string, { samples: number; p95_s: number | null }> = {}
@@ -630,7 +632,8 @@ export function profiles(c: Conn, runId: string, window = 20, minSamples = 5, sl
     history: {
       earlier_runs: fan.length,
       fanout_p95: nearestRank(widths, 95), depth_p95: nearestRank(depths, 95),
-      heartbeat_gaps: gaps.length, heartbeat_p95_s: nearestRank(gaps, 95)
+      heartbeat_gaps: gaps.length, heartbeat_p95_s: nearestRank(gaps, 95),
+      heartbeats
     }
   }
 }
@@ -664,6 +667,7 @@ export function deriveThresholds(configured: Record<string, number>, history: Js
   if (!('stalled_s' in out)) {
     const p95 = h.heartbeat_p95_s
     if (p95 !== null && p95 !== undefined && (h.heartbeat_gaps ?? 0) >= 5) put('stalled_s', Math.max(60, Math.min(3600, 3 * p95)), 'heartbeats')
+    else if (h.heartbeats === 0) put('stalled_s', 1800, 'no-heartbeats')
     else put('stalled_s', 300, 'default')
   }
   const enough = (h.earlier_runs ?? 0) >= 5

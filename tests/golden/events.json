@@ -184,6 +184,10 @@
         "active_workers": 1,
         "pending_gates": 0,
         "last_activity": "2026-01-05 10:00:00",
+        "open_issues": {
+          "failed": 0,
+          "blocked": 0
+        },
         "started_by": null,
         "coordinator_open": null
       }

@@ -12,6 +12,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   finished work folded into "N done" lines (`d` shows it), runs started by runs nested under their worker, the flags
   with their reasons and the newest messages. Keys to scroll and toggle; one plain view when piped. Standard
   library only, redacted like the API, works with `--demo`.
+- board, plugin and `--tui`: work nobody is on any more folds away. Orca never closes a task whose worker stopped or
+  failed, and coordinators often redo work as a new task, so such tasks stayed failed, blocked or ready for good and
+  kept old runs under Needs attention. A task is now **left open** when it has no live worker and no pending gate and
+  either a later task with the same title completed or nothing touched it for six hours (`leftOpen` in the page's
+  logic); it folds with finished work into the chip ("112 done · 14 left open"). Runs carry `open_issues` (failed and
+  blocked tasks by the same rule, from `sql/run_summary.sql`), and only those put a run under Needs attention.
+- board, plugin and `--tui`: a run's last activity leaves out broadcasts (the same subject from one sender into two
+  or more other runs within a minute), so a note posted into every run no longer makes old runs look active.
+- board, plugin and `--tui`: when the profile window holds no heartbeat at all (some Orca versions send none), the
+  stalled threshold is 30 minutes instead of 5 (`derived_from: "no-heartbeats"`, `history.heartbeats` in
+  `/api/profiles`); `--threshold stalled=...` still wins.
 - server: `orca_board/board_logic.py` is the page's board-logic block in Python (tree parents, focus folding, run
   times, health flags, run states and order); `tests/test_board_logic.py` runs the page's JavaScript in Node on the
   same snapshots and requires the same results.

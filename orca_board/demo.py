@@ -116,7 +116,8 @@ HISTORY_PATTERNS = [("t# frontend: board page and animations", 6, 1500, 2400, 1)
                     ("t# backend: server.py and sql module", 6, 1260, 2100, 0),
                     ("flaky e#e suite", 11, 85, 160, 5), ("t# index the docs search", 5, 300, 420, 0),
                     ("lint package", 120, 110, 240, 4), ("smoke probe (mock loop)", 60, 6, 9, 3)]
-HISTORY_RUNS = {"earlier_runs": 19, "fanout_p95": 9, "depth_p95": 2, "heartbeat_gaps": 0, "heartbeat_p95_s": None}
+HISTORY_RUNS = {"earlier_runs": 19, "fanout_p95": 9, "depth_p95": 2, "heartbeat_gaps": 0, "heartbeat_p95_s": None,
+                "heartbeats": 7}
 
 
 class DemoRun:
@@ -165,8 +166,19 @@ class DemoRun:
         out = dict(r)
         out["started_by"] = self.started_by(r)
         # The demo's coordinators never close: coordinator_open stays True, so the demo is deterministic.
+        # open_issues as sql/run_summary.sql counts them: failed or blocked and not redone by a later completed
+        # task of the same title. The demo's tasks are all minutes old, so the 6-hour rule never drops one.
+        def key(t):
+            return (t.get("task_title") or t.get("title") or t.get("display_name") or "").lower().strip(" ")
+        mine = [t for t in self.tasks.values() if t["run_id"] == rid]
+        issues = {"failed": 0, "blocked": 0}
+        for t in mine:
+            if t["status"] in issues and not (key(t) and any(
+                    u is not t and u["status"] == "completed" and key(u) == key(t)
+                    and norm(u["created_at"]) > norm(t["created_at"]) for u in mine)):
+                issues[t["status"]] += 1
         out.update(task_counts=counts, active_workers=active, pending_gates=pending,
-                   last_activity=max(stamps) if stamps else None, coordinator_open=True)
+                   last_activity=max(stamps) if stamps else None, coordinator_open=True, open_issues=issues)
         return out
 
     def started_by(self, r):

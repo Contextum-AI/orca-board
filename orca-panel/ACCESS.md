@@ -41,6 +41,7 @@ reader adds only run, id and time filters, `ORDER BY` and a `LIMIT` around them 
 | `profile_dispatch_rows.sql` | `dispatch_contexts`: id, run_id, task_id, status, dispatched_at, completed_at, created_at; `worker_dispatches`: dispatch_id, state, start_options; `tasks`: id, task_title, display_name |
 | `profile_fanout.sql` | `runs`: id; `tasks`: run_id, parent_id; `dispatch_contexts`: run_id, creator_dispatch_id, depth |
 | `profile_group_stats.sql` | none (groups the rows of `profile_dispatch_rows.sql`) |
+| `profile_heartbeat_count.sql` | `messages`: run_id, type |
 | `profile_heartbeat_gaps.sql` | `messages`: run_id, sequence, type, from_handle, created_at |
 | `profile_window.sql` | `runs`: id, created_at |
 | `profile_window_runs.sql` | `runs`: id, created_at |
@@ -50,7 +51,7 @@ reader adds only run, id and time filters, `ORDER BY` and a `LIMIT` around them 
 | `run_exists.sql` | `runs`: id |
 | `run_starters.sql` | `dispatch_contexts`: id, run_id, task_id, assignee_handle, created_at; `worker_dispatches`: dispatch_id, agent_terminal_handle |
 | `run_starters_sessions.sql` | `dispatch_contexts`: id, run_id, task_id, created_at, assignee_orca_session_id (only when Orca has that column) |
-| `run_summary.sql` | `runs`: id, objective, coordinator_handle, created_at, updated_at; `run_coordinator_handles`: run_id, terminal_handle, first_bound_at; `tasks`: run_id, status, created_at; `dispatch_contexts`: id, run_id, created_at; `worker_dispatches`: dispatch_id, state; `decision_gates`: run_id, status; `messages`: run_id, created_at |
+| `run_summary.sql` | `runs`: id, objective, coordinator_handle, created_at, updated_at; `run_coordinator_handles`: run_id, terminal_handle, first_bound_at; `tasks`: id, run_id, task_title, display_name, status, created_at, completed_at; `dispatch_contexts`: id, run_id, task_id, created_at, dispatched_at, completed_at; `worker_dispatches`: dispatch_id, state, updated_at; `worker_presence`: dispatch_id, updated_at; `decision_gates`: run_id, task_id, status, created_at, resolved_at; `messages`: run_id, type, from_handle, subject, created_at |
 | `seconds_between.sql` | none (subtracts two timestamps) |
 | `stats_gates.sql` | `decision_gates`: run_id, status, created_at, resolved_at |
 | `stats_message_types.sql` | `messages`: run_id, type |

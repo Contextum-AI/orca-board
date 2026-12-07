@@ -18,8 +18,10 @@ report back, what failed and where a human decision is waiting. It runs inside t
 
 ## What you see
 
-- **Focus on active work.** Live tasks stand out; finished work folds into small "N done" chips under its parent.
-  Click a chip to see those tasks, or press **Show done** to bring everything back.
+- **Focus on active work.** Live tasks stand out; finished work folds into small "N done" chips under its parent,
+  and so does work nobody is on any more: tasks Orca still lists as failed, blocked or ready that were redone later or
+  untouched for six hours ("112 done · 14 left open"). Click a chip to see those tasks, or press **Show done** to bring
+  everything back.
 - **Run times.** Each live worker shows how long it has been running, and the stats strip shows elapsed and idle time.
 - **Health flags.** Small flags mark work that is stalled, long-running, retried, too wide or waiting on you, with a
   list one click away. [Thresholds](https://github.com/Contextum-AI/orca-board/blob/main/docs/reference/configuration.md#health-thresholds) come from your own run history or from settings.

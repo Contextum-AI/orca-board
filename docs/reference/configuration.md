@@ -20,7 +20,7 @@ From a clone, `python3 server.py` takes the same flags.
 | `--demo` | Serve a built-in synthetic run that keeps moving (tasks dispatch and finish, a failure and a retry, gates open and resolve, messages, health flags), to try the board without Orca. No database is looked for or opened, `ORCA_BOARD_DB` and `ORCA_BOARD_SOURCES` are ignored, and the page shows a **demo data** badge. The run starts over every ten minutes. Same port, Host check, CSP and redaction as usual; if a board already runs on 8510, add `--port 8519`. Cannot be combined with `--db`, `--source` or a `--print-…` flag (exit status `2`). With `--once`, prints a snapshot of the synthetic run. |
 | `--once` | Print one snapshot of the active run as JSON (the `/api/snapshot` shape) and exit. |
 | `--run RUN_ID` | With `--once`: the run to print instead of the active one. |
-| `--tui` | Show the board in this terminal instead of serving it, with the page's rules (a port of its logic, tested against it): the run rail grouped and ordered by state (Stale 12h+, Ended and Done folded to counts), and for each run that needs you, needs attention, runs or is quiet, its task tree: the coordinator, tasks under their parent (or under the task whose worker started them), each task's worker with agent, state and run time, retries, unmet dependencies, open gates and health flags. Finished work folds into "N done" lines; runs started from a worker hang under that worker's task. Below the trees: the health flags with their reasons, and the newest messages (heartbeats hidden). Keys: `q` quit, `d` show done, `a` all runs, `m` messages, arrows, `j`/`k`, PgUp/PgDn, space, `g`/`G` to scroll. Redraws every `--interval` seconds. Reads this machine's database only (`--source` is ignored); `--threshold` applies as on the server. Redacts like the API unless `--no-redact`. Piped (`orca-board --tui \| less`), it prints the whole view once without colour and exits. `NO_COLOR` turns colour off. With `--demo`, shows the synthetic runs. |
+| `--tui` | Show the board in this terminal instead of serving it, with the page's rules (a port of its logic, tested against it): the run rail grouped and ordered by state (Stale 12h+, Ended and Done folded to counts), and for each run that needs you, needs attention, runs or is quiet, its task tree: the coordinator, tasks under their parent (or under the task whose worker started them), each task's worker with agent, state and run time, retries, unmet dependencies, open gates and health flags. Finished work and work left open (see [left open](#left-open)) fold into "N done · M left open" lines; runs started from a worker hang under that worker's task. Below the trees: the health flags with their reasons, and the newest messages (heartbeats hidden). Keys: `q` quit, `d` show done, `a` all runs, `m` messages, arrows, `j`/`k`, PgUp/PgDn, space, `g`/`G` to scroll. Redraws every `--interval` seconds. Reads this machine's database only (`--source` is ignored); `--threshold` applies as on the server. Redacts like the API unless `--no-redact`. Piped (`orca-board --tui \| less`), it prints the whole view once without colour and exits. `NO_COLOR` turns colour off. With `--demo`, shows the synthetic runs. |
 | `--interval SECONDS` | With `--tui`: seconds between redraws. Default `2`, at least `0.5`. |
 | `--allow-host HOST` | Also answer requests whose `Host` header is `HOST`. Repeatable. `name:port` allows that port only; a bare `name` allows any port. Use it when the browser reaches the board under another name or port, for example an SSH tunnel on local port 8511 (`--allow-host localhost:8511 --allow-host 127.0.0.1:8511`) or a VPN name. No schemes, paths or wildcards. See [host check](#host-check). |
 | `--source LABEL=URL` | Also show another orca-board server, for example a remote Orca host's board: `--source "Remote=https://board.example.ts.net"`. Repeatable, at most 8. See [sources](#sources). |
@@ -99,7 +99,7 @@ is judged with its own server's thresholds; the plugin's built-in local source u
 
 | Name | Unit | Default | Derived when not set | Flags |
 |---|---|---|---|---|
-| `stalled` | seconds, or `s`/`m`/`h`/`d` | 5 min | 3 × the P95 gap between one worker's heartbeat messages in the window, kept within 1 min and 1 h, once there are at least 5 gaps | A live worker marked `working` with no heartbeat, message, status change or presence change for longer. |
+| `stalled` | seconds, or `s`/`m`/`h`/`d` | 5 min | 3 × the P95 gap between one worker's heartbeat messages in the window, kept within 1 min and 1 h, once there are at least 5 gaps; 30 min when the window holds no heartbeat at all (some Orca versions send none, so a busy worker only looks quiet) | A live worker marked `working` with no heartbeat, message, status change or presence change for longer. |
 | `gate_wait` | seconds, or `s`/`m`/`h`/`d` | 10 min | no | A decision gate pending for longer: shown as waiting on you. |
 | `retries` | count | 3 | no | A task with this many retries or more (`retries` + 1 dispatches). |
 | `fanout` | count | 12 | the P95 of each earlier run's widest fan-out, never below 5, once there are at least 5 earlier runs in the window | More child tasks than this under one task or the coordinator. |
@@ -112,6 +112,25 @@ finished workers whose task title has the same pattern (digits ignored, so `Prob
 without enough of those, of the same agent. Values outside the allowed range, unknown names and a unit on a count
 are refused at startup with exit status 2.
 
+
+## Left open
+
+Orca never closes a task whose worker stopped or failed, and coordinators often redo the work as a new task, so the
+old task stays `failed`, `blocked`, `ready` or `pending` for good. The board (page, Orca plugin and `--tui`) treats a
+task as **left open** when it is not completed, no worker of it is live and no decision gate of it is pending, and
+either:
+
+- **redone:** a later task of the same run with the same title (compared lower-cased A to Z and trimmed of spaces)
+  completed, or
+- **stale:** nothing touched it for 6 hours: not its creation or completion, its workers' dispatch, end, update or
+  presence, nor a gate of it.
+
+A task that waits on a dependency that is still open (and not itself left open) is kept. Left-open tasks fold with
+finished work into the chip under their parent ("112 done · 14 left open"); **Show done** (`d` in `--tui`) brings both
+back. A run's `open_issues` (in `/api/snapshot`) counts its failed and blocked tasks by the same rule, and the run rail
+puts a run under **Needs attention** only for those, so failures nobody needs to act on any more do not hold a run
+at the top. The rail's **last activity** leaves out broadcasts: a message whose sender sent the same subject into two
+or more other runs within a minute.
 ## Redaction
 
 On by default. Every text the API returns (task titles, specs and results, worker errors, gate questions and

@@ -149,9 +149,9 @@ class ProfilesSqlTests(unittest.TestCase):
 
     def test_history_figures(self):
         p = profiles(self.conn, F.RUN_ACTIVE, 20)
-        # RUN_DONE: two root tasks, no spawns, depth 1; no heartbeat pairs from one sender.
+        # RUN_DONE: two root tasks, no spawns, depth 1; no heartbeat pairs from one sender, two heartbeats.
         self.assertEqual(p["history"], {"earlier_runs": 1, "fanout_p95": 2, "depth_p95": 1,
-                                        "heartbeat_gaps": 0, "heartbeat_p95_s": None})
+                                        "heartbeat_gaps": 0, "heartbeat_p95_s": None, "heartbeats": 2})
 
     def test_history_with_heartbeats_and_more_runs(self):
         conn = board_sql.connect(STATE["rich"])

@@ -55,7 +55,7 @@ SQL_NAMES = (
     "stats_task_status", "stats_task_durations", "stats_workers", "stats_message_types", "stats_gates",
     "stats_time", "seconds_between", "run_exists",
     "profile_window", "profile_window_runs", "profile_dispatch_rows", "profile_group_stats", "profile_fanout",
-    "profile_heartbeat_gaps",
+    "profile_heartbeat_gaps", "profile_heartbeat_count",
 )
 
 
@@ -163,6 +163,7 @@ def _run(row, found=None):
         "active_workers": row["active_workers"],
         "pending_gates": row["pending_gates"],
         "last_activity": _secs(row["last_activity"]),
+        "open_issues": _json(row["open_issues"]) or {"failed": 0, "blocked": 0},
         "started_by": started_by(row, found) if found is not None else None,
     }
 
@@ -637,6 +638,8 @@ def profiles(conn, run_id, window=20, min_samples=5, slowest=10):
     # Gaps between consecutive heartbeats of one sender, in the window's runs.
     gaps = [r[0] for r in conn.execute(_profile_sql(SQL["profile_window"], SQL["profile_heartbeat_gaps"]),
                                        (run_id, window)) if r[0] is not None and r[0] >= 0]
+    heartbeats = conn.execute(_profile_sql(SQL["profile_window"], SQL["profile_heartbeat_count"]),
+                              (run_id, window)).fetchone()[0]
 
     return {
         "window": {"kind": "runs", "runs": window, "included": len(ids),
@@ -653,5 +656,6 @@ def profiles(conn, run_id, window=20, min_samples=5, slowest=10):
             "earlier_runs": len(fan),
             "fanout_p95": _nearest_rank(widths, 95), "depth_p95": _nearest_rank(depths, 95),
             "heartbeat_gaps": len(gaps), "heartbeat_p95_s": _nearest_rank(gaps, 95),
+            "heartbeats": heartbeats,
         },
     }

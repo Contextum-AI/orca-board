@@ -26,6 +26,10 @@
             "active_workers": 0,
             "pending_gates": 0,
             "last_activity": null,
+            "open_issues": {
+              "failed": 0,
+              "blocked": 0
+            },
             "started_by": null,
             "coordinator_open": null
           },
@@ -42,6 +46,10 @@
             "active_workers": 0,
             "pending_gates": 0,
             "last_activity": null,
+            "open_issues": {
+              "failed": 0,
+              "blocked": 0
+            },
             "started_by": {
               "run_id": "run_a1a1a1a1a1a1",
               "dispatch_id": "ctx_a00000000003",
@@ -69,6 +77,10 @@
             "active_workers": 2,
             "pending_gates": 1,
             "last_activity": "2025-06-01 09:58:00",
+            "open_issues": {
+              "failed": 0,
+              "blocked": 0
+            },
             "started_by": null,
             "coordinator_open": null
           },
@@ -87,6 +99,10 @@
             "active_workers": 0,
             "pending_gates": 0,
             "last_activity": "2025-05-20 08:45:00",
+            "open_issues": {
+              "failed": 0,
+              "blocked": 0
+            },
             "started_by": null,
             "coordinator_open": null
           }
@@ -111,6 +127,10 @@
           "active_workers": 2,
           "pending_gates": 1,
           "last_activity": "2025-06-01 09:58:00",
+          "open_issues": {
+            "failed": 0,
+            "blocked": 0
+          },
           "started_by": null,
           "coordinator_open": null
         },
@@ -786,6 +806,10 @@
             "active_workers": 0,
             "pending_gates": 0,
             "last_activity": null,
+            "open_issues": {
+              "failed": 0,
+              "blocked": 0
+            },
             "started_by": null,
             "coordinator_open": null
           },
@@ -802,6 +826,10 @@
             "active_workers": 0,
             "pending_gates": 0,
             "last_activity": null,
+            "open_issues": {
+              "failed": 0,
+              "blocked": 0
+            },
             "started_by": {
               "run_id": "run_a1a1a1a1a1a1",
               "dispatch_id": "ctx_a00000000003",
@@ -829,6 +857,10 @@
             "active_workers": 2,
             "pending_gates": 1,
             "last_activity": "2025-06-01 09:58:00",
+            "open_issues": {
+              "failed": 0,
+              "blocked": 0
+            },
             "started_by": null,
             "coordinator_open": null
           },
@@ -847,6 +879,10 @@
             "active_workers": 0,
             "pending_gates": 0,
             "last_activity": "2025-05-20 08:45:00",
+            "open_issues": {
+              "failed": 0,
+              "blocked": 0
+            },
             "started_by": null,
             "coordinator_open": null
           }
@@ -866,6 +902,10 @@
           "active_workers": 0,
           "pending_gates": 0,
           "last_activity": "2025-05-20 08:45:00",
+          "open_issues": {
+            "failed": 0,
+            "blocked": 0
+          },
           "started_by": null,
           "coordinator_open": null
         },
@@ -1118,6 +1158,10 @@
             "active_workers": 0,
             "pending_gates": 0,
             "last_activity": null,
+            "open_issues": {
+              "failed": 0,
+              "blocked": 0
+            },
             "started_by": null,
             "coordinator_open": null
           },
@@ -1134,6 +1178,10 @@
             "active_workers": 0,
             "pending_gates": 0,
             "last_activity": null,
+            "open_issues": {
+              "failed": 0,
+              "blocked": 0
+            },
             "started_by": {
               "run_id": "run_a1a1a1a1a1a1",
               "dispatch_id": "ctx_a00000000003",
@@ -1161,6 +1209,10 @@
             "active_workers": 2,
             "pending_gates": 1,
             "last_activity": "2025-06-01 09:58:00",
+            "open_issues": {
+              "failed": 0,
+              "blocked": 0
+            },
             "started_by": null,
             "coordinator_open": null
           },
@@ -1179,6 +1231,10 @@
             "active_workers": 0,
             "pending_gates": 0,
             "last_activity": "2025-05-20 08:45:00",
+            "open_issues": {
+              "failed": 0,
+              "blocked": 0
+            },
             "started_by": null,
             "coordinator_open": null
           }
@@ -1196,6 +1252,10 @@
           "active_workers": 0,
           "pending_gates": 0,
           "last_activity": null,
+          "open_issues": {
+            "failed": 0,
+            "blocked": 0
+          },
           "started_by": null,
           "coordinator_open": null
         },
@@ -1265,6 +1325,10 @@
             "active_workers": 0,
             "pending_gates": 0,
             "last_activity": null,
+            "open_issues": {
+              "failed": 0,
+              "blocked": 0
+            },
             "started_by": null,
             "coordinator_open": null
           },
@@ -1281,6 +1345,10 @@
             "active_workers": 0,
             "pending_gates": 0,
             "last_activity": null,
+            "open_issues": {
+              "failed": 0,
+              "blocked": 0
+            },
             "started_by": {
               "run_id": "run_a1a1a1a1a1a1",
               "dispatch_id": "ctx_a00000000003",
@@ -1308,6 +1376,10 @@
             "active_workers": 2,
             "pending_gates": 1,
             "last_activity": "2025-06-01 09:58:00",
+            "open_issues": {
+              "failed": 0,
+              "blocked": 0
+            },
             "started_by": null,
             "coordinator_open": null
           },
@@ -1326,6 +1398,10 @@
             "active_workers": 0,
             "pending_gates": 0,
             "last_activity": "2025-05-20 08:45:00",
+            "open_issues": {
+              "failed": 0,
+              "blocked": 0
+            },
             "started_by": null,
             "coordinator_open": null
           }
@@ -1350,6 +1426,10 @@
           "active_workers": 2,
           "pending_gates": 1,
           "last_activity": "2025-06-01 09:58:00",
+          "open_issues": {
+            "failed": 0,
+            "blocked": 0
+          },
           "started_by": null,
           "coordinator_open": null
         },
@@ -1761,6 +1841,10 @@
             "active_workers": 0,
             "pending_gates": 0,
             "last_activity": null,
+            "open_issues": {
+              "failed": 0,
+              "blocked": 0
+            },
             "started_by": null,
             "coordinator_open": null
           },
@@ -1777,6 +1861,10 @@
             "active_workers": 0,
             "pending_gates": 0,
             "last_activity": null,
+            "open_issues": {
+              "failed": 0,
+              "blocked": 0
+            },
             "started_by": {
               "run_id": "run_a1a1a1a1a1a1",
               "dispatch_id": "ctx_a00000000003",
@@ -1804,6 +1892,10 @@
             "active_workers": 2,
             "pending_gates": 1,
             "last_activity": "2025-06-01 09:58:00",
+            "open_issues": {
+              "failed": 0,
+              "blocked": 0
+            },
             "started_by": null,
             "coordinator_open": null
           },
@@ -1822,6 +1914,10 @@
             "active_workers": 0,
             "pending_gates": 0,
             "last_activity": "2025-05-20 08:45:00",
+            "open_issues": {
+              "failed": 0,
+              "blocked": 0
+            },
             "started_by": null,
             "coordinator_open": null
           }
@@ -1846,6 +1942,10 @@
           "active_workers": 2,
           "pending_gates": 1,
           "last_activity": "2025-06-01 09:58:00",
+          "open_issues": {
+            "failed": 0,
+            "blocked": 0
+          },
           "started_by": null,
           "coordinator_open": null
         },

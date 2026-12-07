@@ -200,8 +200,9 @@ def run_header(p, r, st, width, label=None):
     c = r.get("task_counts") or {}
     total = sum(v or 0 for v in c.values())
     bits = ["%d/%d done" % (c.get("completed", 0), total)]
-    if c.get("failed") and st["state"] != "attention":  # attention's own text names the failures
-        bits.append(p(RED, "%d failed" % c["failed"]))
+    # Failures still worth acting on (open issues, not the ones left open); attention's own text names them.
+    if st.get("failed") and st["state"] != "attention":
+        bits.append(p(RED, "%d failed" % st["failed"]))
     bits.append(p(STATE_COLOUR[st["state"]], L.state_text(r, st)))
     bits.append(p(DIM, short_id(r.get("id"))))
     left = p(STATE_COLOUR[st["state"]], STATE_MARK[st["state"]] + " " + (label or L.RAIL_LABEL[st["state"]])) \
@@ -232,7 +233,10 @@ def draw_run(frame, rid, p, opts, width, indent, out, depth=0, flag_sink=None):
     parent_of, spawned = L.effective_parents(tasks, dispatches, by_task)
     ids = list(tasks)
     done = {i for i in ids if L.is_done(tasks[i], by_task.get(i))}
-    plan = L.focus_plan(ids, parent_of, done, not opts.get("show_done"))
+    left = L.left_open(tasks, by_task, gates, now)
+    plan = L.focus_plan(ids, parent_of, done | set(left), not opts.get("show_done"))
+    for c in plan["chips"]:
+        c["left"] = sum(1 for m in c["members"] if m in left)
     gates_by = {}
     for g in gates:
         k = g.get("task_id") if g.get("task_id") in tasks else L.COORD
@@ -313,6 +317,8 @@ def draw_run(frame, rid, p, opts, width, indent, out, depth=0, flag_sink=None):
         else:
             meta.append(p(RED if t.get("status") == "failed" else DIM,
                           (t.get("status") or "") + (" " + L.fmt_short(span["run_s"]) if span["run_s"] else "")))
+        if tid in left:
+            meta.append(p(DIM, "redone later" if left[tid] == "redone" else "left open"))
         if len(ds) > 1:
             meta.append(p(YELLOW, "×%d" % len(ds)))
         if tid in spawned:
@@ -345,9 +351,7 @@ def draw_run(frame, rid, p, opts, width, indent, out, depth=0, flag_sink=None):
                 task_line(ref, prefix, branch)
                 walk(ref, nxt)
             elif kind == "chip":
-                n = len(ref["roots"])
-                members = len(ref["members"])
-                text = "▸ %d done" % n + (" (%d tasks)" % members if members != n else "")
+                text = "▸ " + L.chip_title(ref)
                 out.append(pad + clip(prefix + branch + p(DIM, text), width - visible(pad)))
             else:
                 c = ref

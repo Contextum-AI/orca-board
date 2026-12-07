@@ -67,7 +67,9 @@ terminal and session ids are only unique inside one Orca, so a run on one Orca i
 ```jsonc
 Run      { "id", "objective", "coordinator_handle", "coordinator_handles": [str], "created_at", "updated_at",
            "task_counts": { "<status>": int }, "active_workers": int,   // worker_dispatches.state in (starting, ready, stopping)
-           "pending_gates": int, "last_activity": str|null,              // max created_at over the run's messages/tasks/dispatches
+           "pending_gates": int, "last_activity": str|null,              // max created_at over the run's messages/tasks/dispatches;
+                                                                         // broadcasts left out (same sender and subject in 2+ other runs within 60 s)
+           "open_issues": { "failed": int, "blocked": int },            // failed/blocked tasks not redone and touched in the last 6 h
            "started_by": { "run_id", "dispatch_id", "task_id": str|null } | null,  // see "Runs started from a worker"
            "coordinator_open": bool|null }  // a term_* coordinator handle is in Orca's live terminal list; null: unknown
 Task     { "id", "run_id", "parent_id": str|null, "title": str|null, "display_name": str|null, "status",
@@ -171,11 +173,12 @@ aggregate SELECTs on the read-only connection and cached for 30 s per run and wi
   "history": { "earlier_runs": int,                      // runs in the window before `run`
                "fanout_p95": int|null,                   // P95 of each earlier run's widest fan-out
                "depth_p95": int|null,                    // P95 of each earlier run's deepest worker (dispatch_contexts.depth)
-               "heartbeat_gaps": int, "heartbeat_p95_s": int|null },  // gaps between one sender's heartbeat messages
+               "heartbeat_gaps": int, "heartbeat_p95_s": int|null,    // gaps between one sender's heartbeat messages
+               "heartbeats": int },                      // heartbeat messages in the window; 0: this Orca sends none
   "thresholds": { "stalled_s": int, "gate_wait_s": int, "retry_storm": int, "fanout_children": int,
                   "fanout_depth": int, "long_running_min_samples": int, "long_running_percentile": 95,
                   "window_runs": int },
-  "derived_from": { "<threshold>": "configured"|"history"|"heartbeats"|"default" } }
+  "derived_from": { "<threshold>": "configured"|"history"|"heartbeats"|"no-heartbeats"|"default" } }
 Profile { "dispatches": int,         // every dispatch of the agent in the window
           "finished": int,           // completed_at set, status completed/failed, or a settled worker state
           "failed": int,             // dispatch_contexts.status = 'failed' or worker_dispatches.state = 'failed'

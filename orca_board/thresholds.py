@@ -29,6 +29,9 @@ MIN_HEARTBEAT_GAPS = 5
 MIN_EARLIER_RUNS = 5
 STALLED_HEARTBEATS = 3      # stalled after 3x the P95 gap between heartbeats ...
 STALLED_RANGE = (60, 3600)  # ... kept within 1 min and 1 h
+# Some Orca versions send no heartbeats at all: a busy worker then looks quiet until it reports. Stalled
+# then means no message or presence change for half an hour, unless --threshold stalled=... says otherwise.
+STALLED_NO_HEARTBEATS = 1800
 FANOUT_FLOOR = 5            # a derived fan-out threshold is never below 5 children ...
 DEPTH_FLOOR = 2             # ... or a depth of 2
 LONG_RUNNING_PERCENTILE = 95
@@ -75,7 +78,7 @@ def derive(configured, history):
     """The thresholds for one run: `configured` (from parse()) wins; otherwise a value derived from
     `history` (the "history" object of board_sql.profiles()) when there is enough of it; otherwise the
     default. Returns (thresholds, derived_from), derived_from naming "configured", "history",
-    "heartbeats" or "default" for each threshold."""
+    "heartbeats", "no-heartbeats" or "default" for each threshold."""
     history = history or {}
     out, src = {}, {}
 
@@ -94,6 +97,8 @@ def derive(configured, history):
         if p95 is not None and history.get("heartbeat_gaps", 0) >= MIN_HEARTBEAT_GAPS:
             lo, hi = STALLED_RANGE
             put("stalled_s", max(lo, min(hi, STALLED_HEARTBEATS * p95)), "heartbeats")
+        elif history.get("heartbeats") == 0:
+            put("stalled_s", STALLED_NO_HEARTBEATS, "no-heartbeats")
         else:
             put("stalled_s", STALLED_DEFAULT, "default")
     enough = history.get("earlier_runs", 0) >= MIN_EARLIER_RUNS

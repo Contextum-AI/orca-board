@@ -58,7 +58,8 @@ SKIP_SYSTEMD = unittest.skipIf(sys.platform == "win32", "systemd units are Linux
 TEXT = {"text": True, "encoding": "utf-8", "errors": "replace"}
 
 RUN_KEYS = {"id", "objective", "coordinator_handle", "coordinator_handles", "created_at", "updated_at",
-            "task_counts", "active_workers", "pending_gates", "last_activity", "started_by", "coordinator_open"}
+            "task_counts", "active_workers", "pending_gates", "last_activity", "open_issues", "started_by",
+            "coordinator_open"}
 TASK_KEYS = {"id", "run_id", "parent_id", "title", "display_name", "status", "deps", "spec", "result",
              "created_at", "completed_at"}
 DISPATCH_KEYS = {"id", "run_id", "task_id", "status", "state", "stage", "last_error", "worktree_id",
