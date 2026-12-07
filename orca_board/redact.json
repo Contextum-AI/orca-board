@@ -2,78 +2,18 @@
   "about": "Secret patterns the board masks in every string it serves (orca_board/redact.py; the plugin's local reader uses the same file). Applied in order, each to the output of the one before: specific shapes first, the generic KEY=value last, and a later pattern never re-matches a marker an earlier one wrote. Portable between Python re and JavaScript RegExp (with the u flag): flags are letters (s = dot matches newline, i = ignore case), never inline (?i); the end of text is (?![\\s\\S]), never \\Z; replacement is in JavaScript form ($1 = group 1), and the marker when it is left out. tests/test_redact_data.py and tests/plugin/redact.test.ts check both engines.",
   "marker": "[redacted:{kind}]",
   "patterns": [
-    {
-      "kind": "private-key",
-      "pattern": "-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----|(?![\\s\\S]))",
-      "flags": "s",
-      "note": "A PEM private key block. A body cut at BODY_CAP may lose the END line, so an unterminated block is masked to the end of the text."
-    },
-    {
-      "kind": "url-credentials",
-      "pattern": "\\b([a-zA-Z][a-zA-Z0-9+.\\-]*://)[^\\s/:@\"'<>]+:[^\\s/@\"'<>]+@",
-      "flags": "",
-      "replacement": "$1[redacted:url-credentials]@",
-      "note": "scheme://user:password@host: keep the scheme and host, mask the credentials."
-    },
-    {
-      "kind": "anthropic-key",
-      "pattern": "\\bsk-ant-[A-Za-z0-9_\\-]{20,}",
-      "flags": ""
-    },
-    {
-      "kind": "openai-key",
-      "pattern": "\\bsk-(?=[A-Za-z0-9_\\-]*\\d)[A-Za-z0-9_\\-]{20,}",
-      "flags": ""
-    },
-    {
-      "kind": "github-token",
-      "pattern": "\\bgh[pousr]_[A-Za-z0-9]{30,255}\\b",
-      "flags": ""
-    },
-    {
-      "kind": "github-token",
-      "pattern": "\\bgithub_pat_[A-Za-z0-9_]{22,255}\\b",
-      "flags": ""
-    },
-    {
-      "kind": "aws-access-key",
-      "pattern": "\\b(?:AKIA|ASIA)[A-Z0-9]{16}\\b",
-      "flags": ""
-    },
-    {
-      "kind": "slack-token",
-      "pattern": "\\bxox[abprs]-[A-Za-z0-9\\-]{10,}",
-      "flags": ""
-    },
-    {
-      "kind": "google-api-key",
-      "pattern": "\\bAIza[0-9A-Za-z_\\-]{35}",
-      "flags": ""
-    },
-    {
-      "kind": "jwt",
-      "pattern": "\\beyJ[A-Za-z0-9_\\-]{8,}\\.[A-Za-z0-9_\\-]{8,}\\.[A-Za-z0-9_\\-]{8,}",
-      "flags": ""
-    },
-    {
-      "kind": "bearer-token",
-      "pattern": "\\b([Bb]earer\\s+)(?!\\[redacted:)[A-Za-z0-9._~+/\\-]{16,}=*",
-      "flags": "",
-      "replacement": "$1[redacted:bearer-token]"
-    },
-    {
-      "kind": "aws-secret-key",
-      "pattern": "(aws_?secret_?(?:access_?)?key[\"']?\\s*[:=]\\s*[\"']?)[A-Za-z0-9/+=]{40}(?![A-Za-z0-9/+=])",
-      "flags": "i",
-      "replacement": "$1[redacted:aws-secret-key]",
-      "note": "aws_secret_access_key = <40 chars>, in any case and with : or =."
-    },
-    {
-      "kind": "secret",
-      "pattern": "(\\b[A-Z0-9_.\\-]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY)[A-Z0-9_]*[\"']?\\s*[:=]\\s*[\"']?)(?!\\[redacted:)(?!\\d+(?![^\\s\"',;&]))([^\\s\"',;&]{8,})",
-      "flags": "i",
-      "replacement": "$1[redacted:secret]",
-      "note": "KEY=value and \"key\": \"value\" where the key names a token, secret, password or API key. The value must be at least 8 characters and not just digits, so max_tokens=200 or tokens: 120000 stays readable."
-    }
+    {"kind": "private-key", "pattern": "-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----|(?![\\s\\S]))", "flags": "s", "note": "A PEM private key block. A body cut at BODY_CAP may lose the END line, so an unterminated block is masked to the end of the text."},
+    {"kind": "url-credentials", "pattern": "\\b([a-zA-Z][a-zA-Z0-9+.\\-]*://)[^\\s/:@\"'<>]+:[^\\s/@\"'<>]+@", "flags": "", "replacement": "$1[redacted:url-credentials]@", "note": "scheme://user:password@host: keep the scheme and host, mask the credentials."},
+    {"kind": "anthropic-key", "pattern": "\\bsk-ant-[A-Za-z0-9_\\-]{20,}", "flags": ""},
+    {"kind": "openai-key", "pattern": "\\bsk-(?=[A-Za-z0-9_\\-]*\\d)[A-Za-z0-9_\\-]{20,}", "flags": ""},
+    {"kind": "github-token", "pattern": "\\bgh[pousr]_[A-Za-z0-9]{30,255}\\b", "flags": ""},
+    {"kind": "github-token", "pattern": "\\bgithub_pat_[A-Za-z0-9_]{22,255}\\b", "flags": ""},
+    {"kind": "aws-access-key", "pattern": "\\b(?:AKIA|ASIA)[A-Z0-9]{16}\\b", "flags": ""},
+    {"kind": "slack-token", "pattern": "\\bxox[abprs]-[A-Za-z0-9\\-]{10,}", "flags": ""},
+    {"kind": "google-api-key", "pattern": "\\bAIza[0-9A-Za-z_\\-]{35}", "flags": ""},
+    {"kind": "jwt", "pattern": "\\beyJ[A-Za-z0-9_\\-]{8,}\\.[A-Za-z0-9_\\-]{8,}\\.[A-Za-z0-9_\\-]{8,}", "flags": ""},
+    {"kind": "bearer-token", "pattern": "\\b([Bb]earer\\s+)(?!\\[redacted:)[A-Za-z0-9._~+/\\-]{16,}=*", "flags": "", "replacement": "$1[redacted:bearer-token]"},
+    {"kind": "aws-secret-key", "pattern": "(aws_?secret_?(?:access_?)?key[\"']?\\s*[:=]\\s*[\"']?)[A-Za-z0-9/+=]{40}(?![A-Za-z0-9/+=])", "flags": "i", "replacement": "$1[redacted:aws-secret-key]", "note": "aws_secret_access_key = <40 chars>, in any case and with : or =."},
+    {"kind": "secret", "pattern": "(\\b[A-Z0-9_.\\-]*(?:TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY)[A-Z0-9_]*[\"']?\\s*[:=]\\s*[\"']?)(?!\\[redacted:)(?!\\d+(?![^\\s\"',;&]))([^\\s\"',;&]{8,})", "flags": "i", "replacement": "$1[redacted:secret]", "note": "KEY=value and \"key\": \"value\" where the key names a token, secret, password or API key. The value must be at least 8 characters and not just digits, so max_tokens=200 or tokens: 120000 stays readable."}
   ]
 }
