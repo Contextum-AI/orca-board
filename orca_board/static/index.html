@@ -407,7 +407,7 @@ footer { border-top: 1px solid var(--border); background: var(--surface); displa
       <g id="viewport"><g id="links"></g><g id="deps"></g><g id="nodes"></g><g id="particles"></g></g>
     </svg>
     <div class="tools"><button id="fitBtn" title="Fit the tree to the view">Fit</button></div>
-    <div class="tools corner"><button id="doneBtn" aria-pressed="false" title="Show finished tasks at full strength instead of folding them into chips">Show done</button></div>
+    <div class="tools corner"><button id="doneBtn" aria-pressed="false" title="Show finished and left-open tasks at full strength instead of folding them into chips">Show done</button></div>
     <div id="stats" hidden role="group" aria-label="Run statistics"></div>
     <div id="legend" aria-hidden="true"></div>
     <div id="empty">Loading…</div>
@@ -468,6 +468,7 @@ const taskTitle = (t) => t ? (t.title || t.display_name || t.id) : '';
 // so live view and replay (the state at the scrubber position) behave the same. The board only shows what
 // they find; it never acts. Node tests load this block on its own (tests/plugin/logic.test.ts).
 const COORD = '__coord';
+const asList = (v) => (Array.isArray(v) ? v : []);
 // Lineage between runs: a run started from inside a worker of another run (its started_by, from the readers)
 // is drawn under that worker's task, and the run it came from is drawn left of the coordinator.
 const SUBRUN = 'subrun:', PARENTRUN = '__parentrun';
@@ -587,6 +588,49 @@ function effectiveParents(tasks, dispatches, dispByTask) {
 // Done: completed with no live worker. Failed is never done here, so focus never hides a failed task.
 const isDone = (t, ds) => !!t && t.status === 'completed' && !list(ds).some(isRunning);
 
+// Left open: work Orca still lists as open that nobody is on any more. Orca never closes a task whose worker
+// stopped or failed, and coordinators often redo the work as a new task, so the old one stays failed, blocked,
+// ready or pending for good. A task that is not completed, has no live worker and no pending decision gate is
+// left open when a later task of the run with the same title completed ('redone'), or when nothing touched it
+// for LEFT_OPEN_AFTER_S ('stale'): not its creation or completion, its workers' dispatch, end, update or
+// presence, nor a gate of it. A task whose dependency is still open and not itself left open stays. Focus
+// folds left-open work like done work. sql/run_summary.sql counts a run's open_issues by the same rule.
+// Returns Map task id -> 'redone' | 'stale'.
+const LEFT_OPEN_AFTER_S = 6 * 3600;
+// The title a redo is recognised by: lower-cased A-Z only and trimmed of spaces, as SQLite's lower() and trim().
+const titleKey = (t) => String((t && (t.title || t.display_name)) || '').replace(/[A-Z]/g, (c) => c.toLowerCase()).replace(/^ +| +$/g, '');
+function leftOpen(tasks, dispByTask, gates, now) {
+  const T = tasks instanceof Map ? tasks : new Map(list(tasks).map((t) => [t.id, t]));
+  const gatesOf = new Map();
+  for (const g of list(gates)) if (g && g.task_id) { if (!gatesOf.has(g.task_id)) gatesOf.set(g.task_id, []); gatesOf.get(g.task_id).push(g); }
+  const doneAfter = new Map();  // title key -> created_at (ms) of each completed task with that title
+  for (const t of T.values()) {
+    const k = titleKey(t);
+    if (t.status === 'completed' && k) { if (!doneAfter.has(k)) doneAfter.set(k, []); doneAfter.get(k).push({ id: t.id, at: tMs(t.created_at) }); }
+  }
+  const found = new Map();
+  for (const t of T.values()) {
+    if (t.status === 'completed') continue;
+    const ds = list(dispByTask && dispByTask.get(t.id));
+    if (ds.some(isRunning)) continue;
+    const gs = gatesOf.get(t.id) || [];
+    if (gs.some((g) => g.status === 'pending')) continue;
+    const k = titleKey(t), made = tMs(t.created_at);
+    if (k && made != null && (doneAfter.get(k) || []).some((u) => u.id !== t.id && u.at != null && u.at > made)) { found.set(t.id, 'redone'); continue; }
+    const touched = [made, tMs(t.completed_at)];
+    for (const d of ds) touched.push(tMs(d.created_at), tMs(d.dispatched_at), tMs(d.completed_at), tMs(d.updated_at), tMs(d.presence_at));
+    for (const g of gs) touched.push(tMs(g.created_at), tMs(g.resolved_at));
+    const seen = touched.filter((x) => x != null);
+    if (seen.length && secs(Math.max(...seen), now) > LEFT_OPEN_AFTER_S) found.set(t.id, 'stale');
+  }
+  for (const id of [...found.keys()]) {
+    const t = T.get(id);
+    const waits = asList(t.deps).some((d) => { const u = T.get(String(d)); return u && u.status !== 'completed' && !found.has(u.id); });
+    if (waits) found.delete(id);
+  }
+  return found;
+}
+
 // What focus on active work does to the tree. `ids` are the task ids, `parentOf` their tree parents (null:
 // the coordinator), `done` the set of done ids, `expanded` the chip ids the viewer opened.
 // - focus off ("Show done"): nothing changes.
@@ -639,7 +683,7 @@ const DEFAULT_THRESHOLDS = { stalled_s: 300, gate_wait_s: 600, retry_storm: 3, f
 const HEALTH_ORDER = ['stalled', 'gate', 'long', 'retries', 'fanout'];  // most urgent first
 const HEALTH_LABEL = { stalled: 'stalled', long: 'long-running', retries: 'retry storm', fanout: 'fan-out', gate: 'waiting on you' };
 const FROM_TEXT = { configured: 'set on the board server', heartbeats: '3× the usual gap between heartbeats',
-  history: '95th percentile of earlier runs', default: 'default' };
+  history: '95th percentile of earlier runs', 'no-heartbeats': 'this Orca sends no heartbeats', default: 'default' };
 // The thresholds and baselines in use: from /api/profiles when the board server sent them, else the defaults.
 function healthConfig(profile) {
   const p = profile && typeof profile === 'object' ? profile : {};
@@ -782,12 +826,16 @@ function supersededBy(runs) {
 function runState(r, now, sup) {
   const counts = r && r.task_counts && typeof r.task_counts === 'object' ? r.task_counts : {};
   const n = (k) => Number(counts[k]) || 0;
+  // Failed and blocked tasks still worth acting on (not redone, touched in the last 6 hours: see leftOpen);
+  // a server or reader without open_issues gives the plain task counts.
+  const oi = r && r.open_issues && typeof r.open_issues === 'object' ? r.open_issues : null;
+  const issue = (k) => (oi ? Number(oi[k]) || 0 : n(k));
   const total = Object.values(counts).reduce((a, v) => a + (Number(v) || 0), 0);
   const last = tMs(r && r.last_activity) ?? tMs(r && r.updated_at) ?? tMs(r && r.created_at);
   const quiet_s = last == null ? null : Math.max(0, (now - last) / 1000);
   const superseded_by = (r && sup && sup.get(r.id)) || null;
   const closed = !!r && r.coordinator_open === false;
-  const out = (state) => Object.assign({ state, quiet_s, failed: n('failed'), blocked: n('blocked'), total },
+  const out = (state) => Object.assign({ state, quiet_s, failed: issue('failed'), blocked: issue('blocked'), total },
     state === 'ended' ? { open: total - n('completed'), superseded_by, closed, legacy: isLegacyRun(r) } : {});
   if ((Number(r && r.pending_gates) || 0) > 0) return out('gate');
   if ((Number(r && r.active_workers) || 0) > 0) return out('running');
@@ -795,7 +843,7 @@ function runState(r, now, sup) {
   if (superseded_by || closed || isLegacyRun(r)) return out('ended');
   if (quiet_s == null || quiet_s > ABANDONED_AFTER_S) return out('abandoned');
   if (quiet_s > STALE_AFTER_S) return out('stale');
-  if (n('failed') || n('blocked')) return out('attention');
+  if (issue('failed') || issue('blocked')) return out('attention');
   return out('idle');
 }
 // Rail order: by state, then the most recent activity first. `sup` defaults to supersededBy(runs).
@@ -1606,6 +1654,11 @@ const TW = 198, TH = 68, CW = 260, CH = 68, GAP_COL = 84, GAP_ROW = 18, CHIP_H =
 const DIM_OPACITY = 0.45;
 // The clock for live run times: the server's time when live (snapshot generated_at corrects this
 // machine's clock), the scrubber position in replay.
+// A chip's words: "4 done", "4 done · 2 left open" or "2 left open".
+function chipTitle(chip) {
+  const left = chip.left || 0, done = chip.members.length - left;
+  return [done && done + ' done', left && left + ' left open'].filter(Boolean).join(' · ');
+}
 function boardNow() {
   if (S.mode === 'replay') {
     const e = R.events[Math.min(R.i, R.events.length) - 1];
@@ -1628,7 +1681,10 @@ function buildLayout() {
   const { parentOf, spawned } = effectiveParents(S.tasks, S.dispatches, dispByTask);
   const ids = [...S.tasks.keys()];
   const done = new Set(ids.filter((id) => isDone(S.tasks.get(id), dispByTask.get(id))));
-  const plan = focusPlan(ids, parentOf, done, !S.showDone, S.expanded);
+  // Work nobody is on any more folds with the finished work (leftOpen); Show done brings both back.
+  const left = leftOpen(S.tasks, dispByTask, S.gates, now);
+  const plan = focusPlan(ids, parentOf, new Set([...done, ...left.keys()]), !S.showDone, S.expanded);
+  for (const c of plan.chips) c.left = c.members.filter((id) => left.has(id)).length;
 
   const gatesByTask = new Map();
   for (const g of S.gates.values()) {
@@ -1862,7 +1918,7 @@ function render(animate) {
   }).attr('aria-label', (d) => d.kind === 'coord' ? 'Coordinator'
     : d.kind === 'subrun' ? 'Run started here: ' + runTitle(d.run) + ', ' + RAIL_LABEL[d.st.state] + '; activate to open it'
     : d.kind === 'parentrun' ? 'Started from inside a worker of run ' + (d.run ? runTitle(d.run) + '; activate to open it' : String(d.from.run_id))
-    : d.kind === 'chip' ? d.chip.members.length + ' done, ' + (d.chip.expanded ? 'shown; activate to fold them' : 'folded; activate to show them')
+    : d.kind === 'chip' ? chipTitle(d.chip) + ', ' + (d.chip.expanded ? 'shown; activate to fold them' : 'folded; activate to show them')
     : 'Task ' + taskTitle(d.task) + ', ' + d.task.status + (d.flags.length ? ', health: ' + d.flags.map((f) => f.label).join(', ') : ''))
     .attr('aria-expanded', (d) => d.kind === 'chip' ? String(d.chip.expanded) : null);
   T(all).attr('transform', (d) => `translate(${d.x - d.w / 2},${d.y})`).style('opacity', (d) => d.dim ? DIM_OPACITY : 1);
@@ -1898,10 +1954,12 @@ function render(animate) {
         + '\nworker ' + d.from.dispatch_id + (d.from.task_id ? ' · task ' + d.from.task_id : '') + (r ? '\n\nClick to open that run' : '');
     } else if (d.kind === 'chip') {
       const n = d.chip.members.length;
-      title = (d.chip.expanded ? '▾ ' : '▸ ') + n + ' done';
+      title = (d.chip.expanded ? '▾ ' : '▸ ') + chipTitle(d.chip);
       meta = '';
       badge = null;
-      tip = n + ' finished task' + (n === 1 ? '' : 's') + (d.chip.expanded ? ' (shown, dimmed); click to fold' : '; click to show')
+      tip = (d.chip.left ? (n - d.chip.left) + ' finished, ' + d.chip.left + ' left open (redone later, or untouched for '
+        + hrs(LEFT_OPEN_AFTER_S) + ')' : n + ' finished task' + (n === 1 ? '' : 's'))
+        + (d.chip.expanded ? ' (shown, dimmed); click to fold' : '; click to show')
         + '\n' + d.chip.members.slice(0, 12).map((id) => '· ' + taskTitle(S.tasks.get(id))).join('\n') + (n > 12 ? '\n…' : '');
     } else {
       const t = d.task, w = d.disp;

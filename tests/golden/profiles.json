@@ -139,7 +139,8 @@
           "fanout_p95": 2,
           "depth_p95": 1,
           "heartbeat_gaps": 0,
-          "heartbeat_p95_s": null
+          "heartbeat_p95_s": null,
+          "heartbeats": 2
         }
       }
     },
@@ -154,7 +155,7 @@
           "retry_storm": 3,
           "long_running_min_samples": 5,
           "window_runs": 20,
-          "stalled_s": 300,
+          "stalled_s": 1800,
           "fanout_children": 12,
           "fanout_depth": 3,
           "long_running_percentile": 95
@@ -164,7 +165,7 @@
           "retry_storm": "default",
           "long_running_min_samples": "default",
           "window_runs": "default",
-          "stalled_s": "default",
+          "stalled_s": "no-heartbeats",
           "fanout_children": "default",
           "fanout_depth": "default"
         },
@@ -244,7 +245,8 @@
           "fanout_p95": null,
           "depth_p95": null,
           "heartbeat_gaps": 0,
-          "heartbeat_p95_s": null
+          "heartbeat_p95_s": null,
+          "heartbeats": 0
         }
       }
     },
@@ -368,7 +370,8 @@
           "fanout_p95": null,
           "depth_p95": null,
           "heartbeat_gaps": 0,
-          "heartbeat_p95_s": null
+          "heartbeat_p95_s": null,
+          "heartbeats": 2
         }
       }
     },

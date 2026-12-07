@@ -25,7 +25,8 @@ HEALTH_ORDER = ["stalled", "gate", "long", "retries", "fanout"]  # most urgent f
 HEALTH_LABEL = {"stalled": "stalled", "long": "long-running", "retries": "retry storm", "fanout": "fan-out",
                 "gate": "waiting on you"}
 FROM_TEXT = {"configured": "set on the board server", "heartbeats": "3× the usual gap between heartbeats",
-             "history": "95th percentile of earlier runs", "default": "default"}
+             "history": "95th percentile of earlier runs", "no-heartbeats": "this Orca sends no heartbeats",
+             "default": "default"}
 
 STALE_AFTER_S = 6 * 3600
 ABANDONED_AFTER_S = 12 * 3600
@@ -203,6 +204,70 @@ def effective_parents(tasks, dispatches, by_task):
 def is_done(t, ds):
     """Completed with no live worker. Failed is never done, so focus never hides a failed task."""
     return bool(t) and t.get("status") == "completed" and not any(is_running(d) for d in _items(ds))
+
+
+LEFT_OPEN_AFTER_S = 6 * 3600
+
+
+def title_key(t):
+    """The title a redo is recognised by: lower-cased A-Z only and trimmed of spaces, as SQLite's lower() and trim()."""
+    s = str((t and (t.get("title") or t.get("display_name"))) or "")
+    return "".join(c.lower() if "A" <= c <= "Z" else c for c in s).strip(" ")
+
+
+def left_open(tasks, by_task, gates, now):
+    """Work Orca still lists as open that nobody is on any more: task id -> 'redone' or 'stale'. The page's
+    leftOpen(): not completed, no live worker, no pending gate, and either a later task of the run with the same
+    title completed, or nothing touched it for LEFT_OPEN_AFTER_S. A task whose dependency is still open (and not
+    itself left open) stays."""
+    T = _by_id(tasks)
+    gates_of = {}
+    for g in _items(gates):
+        if g and g.get("task_id"):
+            gates_of.setdefault(g["task_id"], []).append(g)
+    done_after = {}
+    for t in T.values():
+        k = title_key(t)
+        if t.get("status") == "completed" and k:
+            done_after.setdefault(k, []).append((t["id"], t_ms(t.get("created_at"))))
+    found = {}
+    for t in T.values():
+        if t.get("status") == "completed":
+            continue
+        ds = (by_task or {}).get(t["id"]) or []
+        if any(is_running(d) for d in ds):
+            continue
+        gs = gates_of.get(t["id"], [])
+        if any(g.get("status") == "pending" for g in gs):
+            continue
+        k, made = title_key(t), t_ms(t.get("created_at"))
+        if k and made is not None and any(uid != t["id"] and at is not None and at > made
+                                          for uid, at in done_after.get(k, [])):
+            found[t["id"]] = "redone"
+            continue
+        touched = [made, t_ms(t.get("completed_at"))]
+        for d in ds:
+            touched += [t_ms(d.get(f)) for f in ("created_at", "dispatched_at", "completed_at", "updated_at", "presence_at")]
+        for g in gs:
+            touched += [t_ms(g.get("created_at")), t_ms(g.get("resolved_at"))]
+        seen = [x for x in touched if x is not None]
+        if seen and secs(max(seen), now) > LEFT_OPEN_AFTER_S:
+            found[t["id"]] = "stale"
+    for tid in list(found):
+        deps = T[tid].get("deps")
+        for d in deps if isinstance(deps, list) else []:
+            u = T.get(str(d))
+            if u and u.get("status") != "completed" and u["id"] not in found:
+                del found[tid]
+                break
+    return found
+
+
+def chip_title(chip):
+    """A chip's words: '4 done', '4 done · 2 left open' or '2 left open'."""
+    left = chip.get("left") or 0
+    done = len(chip["members"]) - left
+    return " · ".join(x for x in (done and "%d done" % done, left and "%d left open" % left) if x)
 
 
 def focus_plan(ids, parent_of, done, focus, expanded=None):
@@ -412,6 +477,17 @@ def run_state(r, now, sup=None):
         except (TypeError, ValueError):
             return 0
 
+    oi = r.get("open_issues") if isinstance(r.get("open_issues"), dict) else None
+
+    def issue(k):
+        """Failed and blocked tasks still worth acting on (open_issues), else the plain task counts."""
+        if oi is None:
+            return n(k)
+        try:
+            return float(oi.get(k) or 0)
+        except (TypeError, ValueError):
+            return 0
+
     total = sum(n(k) for k in counts)
     last = _first(t_ms(r.get("last_activity")), t_ms(r.get("updated_at")), t_ms(r.get("created_at")))
     quiet_s = None if last is None else max(0.0, (now - last) / 1000.0)
@@ -419,7 +495,7 @@ def run_state(r, now, sup=None):
     closed = r.get("coordinator_open") is False
 
     def out(state):
-        o = {"state": state, "quiet_s": quiet_s, "failed": int(n("failed")), "blocked": int(n("blocked")),
+        o = {"state": state, "quiet_s": quiet_s, "failed": int(issue("failed")), "blocked": int(issue("blocked")),
              "total": int(total)}
         if state == "ended":
             o.update(open=int(total - n("completed")), superseded_by=sup_by, closed=closed, legacy=is_legacy_run(r))
@@ -437,7 +513,7 @@ def run_state(r, now, sup=None):
         return out("abandoned")
     if quiet_s > STALE_AFTER_S:
         return out("stale")
-    if n("failed") or n("blocked"):
+    if issue("failed") or issue("blocked"):
         return out("attention")
     return out("idle")
 

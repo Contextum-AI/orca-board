@@ -15,7 +15,7 @@ export const SQL_NAMES = [
   'stats_task_status', 'stats_task_durations', 'stats_workers', 'stats_message_types', 'stats_gates',
   'stats_time', 'seconds_between', 'run_exists',
   'profile_window', 'profile_window_runs', 'profile_dispatch_rows', 'profile_group_stats', 'profile_fanout',
-  'profile_heartbeat_gaps'
+  'profile_heartbeat_gaps', 'profile_heartbeat_count'
 ] as const
 
 export type SqlName = (typeof SQL_NAMES)[number]

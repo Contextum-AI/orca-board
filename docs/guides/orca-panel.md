@@ -222,7 +222,7 @@ Open the right sidebar and pick **Podwatch** (the full board) or **Podwatch (com
 most recently active run across all sources. Its run rail lists the runs of every source under the source's label
 and status; pick a run and the board draws it, follows it live and replays it from that source. The stats strip and
 the side panel belong to the selected run. In a narrow sidebar the runs and the stats become scrolling strips, so the
-tree keeps the room; drag and scroll to pan and zoom, and press **Fit** to fit it. Finished work folds into "N done" chips by default
+tree keeps the room; drag and scroll to pan and zoom, and press **Fit** to fit it. Finished work, and work left open (redone later or untouched for six hours), folds into "N done · M left open" chips by default
 (**Show done** at the bottom right brings it back), and the Health and Workers tiles open the health list and the
 agent profiles of the selected run's own source.
 
