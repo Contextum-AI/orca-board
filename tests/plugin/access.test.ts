@@ -8,7 +8,8 @@
 //   its file reads, with columns from REQUIRED_COLUMNS that the file really uses;
 // - message bodies are redacted before they leave the worker;
 // - a database without the tables and columns the SQL reads gets a clear 503 and not one data query; a missing
-//   file is opened by nobody and created by nobody.
+//   file is opened by nobody and created by nobody. The schema check runs in every read transaction, so a column
+//   dropped while the reader holds its connection open is caught by the next request.
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -250,14 +251,19 @@ test('message bodies are redacted before they leave the worker: snapshot, histor
 
 // ------------------------------------------------------------------------------------------- failure modes
 
-test('a database without a column the SQL reads: a clear 503 from every endpoint, and not one data query', async () => {
+test('compatible, then a column dropped by another connection, then repaired, on one open reader: the 503 runs no data query', async () => {
   const path = fixture()
+  const { sqlite, log } = spy()
+  const r = reader(path, sqlite)
+  // Compatible: the reader opens its connection and reads.
+  for (const q of ['/api/snapshot', '/api/profiles']) assert.equal(r.answer(q, new URLSearchParams('run=run_a1a1a1a1a1a1')).status, 200, q)
+  const opened = log.opened.length
+  // Orca migrates the file on its own connection while the reader keeps its connection open.
   const w = new DatabaseSync(path)
   w.exec('ALTER TABLE tasks DROP COLUMN spec')
   w.close()
-  const { sqlite, log } = spy()
-  const r = reader(path, sqlite)
-  const want = /^orchestration\.db does not have the tables and columns Podwatch reads \(missing: tasks\.spec\), so Podwatch read nothing from it\./
+  log.prepared.length = 0
+  const want = /^orchestration\.db does not have the tables and columns Podwatch reads \(missing: tasks\.spec\), so Podwatch read no data from it\. Check that this is Orca's orchestration database and that the Orca and Podwatch versions are compatible\.$/
   for (const [q, s] of [['/api/snapshot', ''], ['/api/snapshot', 'run=run_a1a1a1a1a1a1'], ['/api/history', 'run=run_a1a1a1a1a1a1'],
     ['/api/profiles', 'run=run_a1a1a1a1a1a1']]) {
     const a = r.answer(q, new URLSearchParams(s))
@@ -272,7 +278,10 @@ test('a database without a column the SQL reads: a clear 503 from every endpoint
   assert.equal(health.ok, true)
   assert.equal(health.schema_ok, false)
   assert.deepEqual(health.missing, ['tasks.spec'])
-  // Nothing but the column-name check ran: no row of any table was read.
+  // /api/sources is advisory too: it reports the source as live (health answers), as ACCESS.md says.
+  assert.equal((r.answer('/api/sources', new URLSearchParams()).body as any).sources[0].status, 'live')
+  // The same connection, and nothing but the column-name check ran on it: no data query.
+  assert.equal(log.opened.length, opened, 'no reopen: the check sees the change on the cached connection')
   const tableColumns = readFileSync(new URL('table_columns.sql', SQL_DIR), 'utf8').replace(/^--.*\n/gm, '').trim()
   assert.deepEqual([...new Set(log.prepared)], [tableColumns])
   // The compact panel shows the same reason for the local source.
@@ -298,13 +307,13 @@ test('a file that is not Orca\'s database: 503 naming the first missing tables, 
   const a = r.answer('/api/snapshot', new URLSearchParams())
   assert.equal(a.status, 503)
   const error = (a.body as any).error as string
-  assert.match(error, /\(missing: runs, run_coordinator_handles, tasks, .*, and 2 more\), so Podwatch read nothing from it/)
+  assert.match(error, /\(missing: runs, run_coordinator_handles, tasks, .*, and 2 more\), so Podwatch read no data from it/)
   assert.ok(!JSON.stringify(a.body).includes(CANARY_TABLE))
   assert.ok(log.prepared.every((sql) => /pragma_table_info/.test(sql)))
 })
 
-test('a locked database is named as such, with nothing read', () => {
+test('a locked database is named as such: the request returned no data', () => {
   assert.equal(databaseError(new Error('database is locked')),
-    'orchestration.db is locked by another process (database is locked); nothing was read, the next request tries again')
+    'orchestration.db is locked by another process (database is locked); this request returned no data, the next one tries again')
   assert.equal(databaseError(new Error('disk I/O error')), 'database: disk I/O error')
 })

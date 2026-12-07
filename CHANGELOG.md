@@ -18,9 +18,10 @@ The plugin folder reads as plain source for the plugin directory's review, with 
   Show in Orca. `tests/plugin/access.test.ts` holds it to the code on the synthetic fixture: one file, only the listed
   tables (an extra table of credential-looking rows never reaches an answer), message bodies redacted.
 - plugin: a database without a table or column the SQL reads gets one clear answer, "orchestration.db does not have
-  the tables and columns Podwatch reads (missing: …), so Podwatch read nothing from it", from every endpoint but
-  health, checked before any data query (it used to run the queries until SQLite failed on one). A locked file says
-  so. The compact panel shows the source's own error.
+  the tables and columns Podwatch reads (missing: …), so Podwatch read no data from it", from every data endpoint,
+  checked in every read transaction before any data query (it used to run the queries until SQLite failed on one).
+  A locked file says so. The compact panel shows the local source's own error and re-reads after its stream
+  reconnects; the board clears its schema badge once the schema is back.
 - plugin: `shared/static/vendor/d3.js` is formatted source: `dev/d3/build.mjs` turns every kind of minification off
   by name and lays the bundle out with Prettier 3.10.1 (pinned), 6276 lines, the longest 147 characters (was 1012).
   The build gives the same file from any folder.

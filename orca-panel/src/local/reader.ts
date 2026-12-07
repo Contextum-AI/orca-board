@@ -13,11 +13,13 @@
 // poll of the change feed runs inside one read transaction (BEGIN ... COMMIT), so a write that lands
 // mid-poll is seen whole or not at all.
 //
-// All or nothing, for a database that is not what the SQL expects: before the first data query on a
-// connection, the schema is checked against REQUIRED_COLUMNS (pragma_table_info, which reads no rows). When a
-// table or column is missing, every endpoint but /api/health answers 503 with the list and reads nothing; health
-// reports it as schema_ok false. A locked database answers 503 too, also with nothing read; the next request or
-// poll tries again. ACCESS.md (in the plugin folder) describes what the user sees.
+// All or nothing, for a database that is not what the SQL expects: inside every read transaction, before its
+// first data query, the schema is checked against REQUIRED_COLUMNS (pragma_table_info: column names, no rows).
+// The check and the queries see the same schema, so a migration on another connection between two requests is
+// caught by the next one. When a table or column is missing, every data endpoint answers 503 with the list and
+// runs no data query; /api/health reports it as schema_ok false. A locked database answers 503 too, with no
+// data returned; the next request or poll tries again. ACCESS.md (in the plugin folder) describes what the user
+// sees, and what the check does not cover (it checks names, not that they are ordinary tables).
 import { existsSync } from 'node:fs'
 import type { DatabaseSync } from 'node:sqlite'
 import * as B from './board.ts'
@@ -65,14 +67,14 @@ const notFound = (what = 'unknown run') => new HttpError(404, what)
 /** The 503 text for a database without the tables and columns the SQL reads. */
 export function schemaError(missing: string[]): string {
   const shown = missing.slice(0, MISSING_SHOWN).join(', ') + (missing.length > MISSING_SHOWN ? `, and ${missing.length - MISSING_SHOWN} more` : '')
-  return `orchestration.db does not have the tables and columns Podwatch reads (missing: ${shown}), so Podwatch read nothing from it. ` +
-    'Orca or Podwatch is older than the other: update the older one.'
+  return `orchestration.db does not have the tables and columns Podwatch reads (missing: ${shown}), so Podwatch read no data from it. ` +
+    "Check that this is Orca's orchestration database and that the Orca and Podwatch versions are compatible."
 }
 
 /** The 503 text for any other database error: a locked file is retried, everything else is named as it is. */
 export function databaseError(err: unknown): string {
   const msg = String((err as Error)?.message ?? err)
-  if (/locked|busy/i.test(msg)) return `orchestration.db is locked by another process (${msg}); nothing was read, the next request tries again`
+  if (/locked|busy/i.test(msg)) return `orchestration.db is locked by another process (${msg}); this request returned no data, the next one tries again`
   return `database: ${msg}`
 }
 
@@ -219,8 +221,6 @@ export class LocalReader {
   private now: () => number
   private db: DatabaseSync | null = null
   private openPath: string | null = null
-  /** The connection whose schema passed the REQUIRED_COLUMNS check (a failed check is asked again next time). */
-  private schemaChecked: DatabaseSync | null = null
   private profileCache = new Map<string, [number, B.Json]>()
   private closers = new Set<() => void>()
 
@@ -270,13 +270,13 @@ export class LocalReader {
     }
     this.db = null
     this.openPath = null
-    this.schemaChecked = null
   }
 
   /**
    * Runs `fn` in one read transaction. A failed open or query drops the connection, so the next call reopens.
-   * Unless `checkSchema` is false (health, which reports the schema itself), `fn` runs only on a database that
-   * has every column of REQUIRED_COLUMNS; otherwise it throws a 503 before any row is read.
+   * Unless `checkSchema` is false (health, which reports the schema itself), `fn` runs only when the database
+   * has every column of REQUIRED_COLUMNS, checked in this same transaction (never cached: another connection may
+   * have migrated the file since the last request); otherwise it throws a 503 before any data query.
    */
   private read<T>(fn: (c: B.Conn | null) => T, checkSchema = true): T {
     const c = this.conn()
@@ -284,10 +284,9 @@ export class LocalReader {
     const db = this.db!
     db.exec('BEGIN')
     try {
-      if (checkSchema && this.schemaChecked !== db) {
+      if (checkSchema) {
         const missing = B.missingColumns(c)
         if (missing.length) throw new HttpError(503, schemaError(missing))
-        this.schemaChecked = db
       }
       return fn(c)
     } catch (err) {
