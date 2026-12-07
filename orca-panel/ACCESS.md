@@ -140,7 +140,7 @@ parameters: `/api/health`, `/api/snapshot`, `/api/history`, `/api/profiles` and 
 
 These rules check the URL the worker builds, the first request. The requests use `fetch` with its default redirect
 handling (`src/relay.ts` and `src/worker.ts`), so a server at an allowed address can redirect a request to another
-address or path, and the worker follows it. Only someone who controls a server the user listed can do that.
+address or path, and the worker follows it.
 
 Nothing else: no telemetry, no update check, no CDN (d3 is in `shared/static/vendor/`). The views have no network of
 their own; they ask the worker. The setup card and the error messages name the troubleshooting guide on GitHub
@@ -179,13 +179,17 @@ worker reads only the one file section 1 names, so such a file would have to be 
 
 ## 5. What the plugin keeps and logs
 
-Nothing of this leaves the computer through the plugin.
+All of this is kept on this computer. The one part that goes out again is the compact panel's run choice, as
+described below.
 
 - **Board preferences, in the full board's local storage** (the frame's `localStorage`):
   `orca-board.showDone` (whether finished work is shown, `1` or `0`) and `orca-board.railOpen` (which folded groups
   of the run rail are open, a list of state names such as `done`).
-- **The compact panel's run choice**, kept by Orca for the plugin (`atom('run', …, { persist: 'plugin' })` in
-  `src/panel.tsx`): `active`, or `<source id>~<run id>`.
+- **The compact panel's run choice**, kept locally by Orca for the plugin (`atom('run', …, { persist: 'plugin' })`
+  in `src/panel.tsx`): `active`, or `<source id>~<run id>`. When the chosen run is on a board server, the worker
+  sends that run ID back to that source in its requests: `/api/snapshot?run=<run id>` and
+  `/api/events?run=<run id>` (`fetchOverview`, `fetchSnapshot` and the `Watcher` in `src/worker.ts`). The other
+  sources are asked for their newest run (`active`, and `all` for the stream).
 - **The Show in Orca diagnostic line**, written to the plugin log (`orca plugin logs contextum-ai.board-panel`) on each
   click (`src/jump.ts`): the agent's kind, its terminal handles and worktree path as the view sent them, the
   terminals tried and Orca's answer, the number and host ids of the workspaces Orca listed, up to five workspaces
