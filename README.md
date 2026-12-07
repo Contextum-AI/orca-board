@@ -79,10 +79,12 @@ address; see [getting started](https://github.com/Contextum-AI/orca-board/blob/m
 
 ### In a terminal: `orca-board --tui`
 
-On the machine where Orca runs, `orca-board --tui` (or `uvx orca-board --tui`) shows every live run in the terminal:
-the runs, the workers running now with their agent and run time, the decision gates waiting on you and the newest
-messages, redrawn every two seconds. Ctrl-C quits. It reads the database directly, so no board server needs to run,
-and it works over SSH. `uvx orca-board --demo --tui` shows it on synthetic data.
+On the machine where Orca runs, `orca-board --tui` (or `uvx orca-board --tui`) draws the board in the terminal with
+the same rules as the page: the runs grouped by state, a task tree per active run with each worker's agent, state
+and run time, finished work folded into "N done", runs started by runs nested under their worker, the health flags
+with their reasons and the newest messages. `d` shows finished work, `a` all runs, arrows scroll, `q` quits. It reads
+the database directly, so no board server needs to run, and it works over SSH. `uvx orca-board --demo --tui` shows
+it on synthetic data.
 
 ### 3. One board for several Orcas
 
