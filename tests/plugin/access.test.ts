@@ -21,7 +21,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { LocalReader, routingFetch } from '../../orca-panel/src/local/index.ts'
 import { databaseError } from '../../orca-panel/src/local/reader.ts'
 import { REQUIRED_COLUMNS } from '../../orca-panel/src/local/board.ts'
-import { fetchOverview } from '../../orca-panel/src/worker.ts'
+import { fetchOverview, fetchSnapshot } from '../../orca-panel/src/worker.ts'
 
 const ROOT = new URL('../../', import.meta.url)
 const ACCESS = readFileSync(new URL('orca-panel/ACCESS.md', ROOT), 'utf8')
@@ -294,6 +294,15 @@ test('compatible, then a column dropped by another connection, then repaired, on
   fix.exec("ALTER TABLE tasks ADD COLUMN spec TEXT NOT NULL DEFAULT ''")
   fix.close()
   assert.equal(r.answer('/api/snapshot', new URLSearchParams()).status, 200)
+})
+
+test('a board server\'s error in the compact panel: its status and the fix at once; its body is not waited for or shown', async () => {
+  const stalled = new ReadableStream<Uint8Array>({ start: (c) => c.enqueue(new TextEncoder().encode('{"error": "text from the ser')) })
+  const fetchFn = (async () => new Response(stalled, { status: 500 })) as typeof fetch
+  const where = { address: 'https://board.example.ts.net', label: 'Remote', fix: 'change it in Settings → Plugins → Podwatch → Board sources' }
+  const snap = await Promise.race([fetchSnapshot(where, 'active', fetchFn), new Promise<null>((ok) => setTimeout(() => ok(null), 1000))])
+  assert.ok(snap, 'answered without waiting for the body')
+  assert.equal(snap.ok ? '' : snap.error, 'https://board.example.ts.net answered 500; change it in Settings → Plugins → Podwatch → Board sources')
 })
 
 test('a file that is not Orca\'s database: 503 naming the first missing tables, nothing read', () => {
