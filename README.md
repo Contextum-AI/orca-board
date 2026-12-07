@@ -77,6 +77,13 @@ Guides: [install per OS](https://github.com/Contextum-AI/orca-board/blob/main/do
 Try it without Orca: `uvx orca-board --demo`. It serves a synthetic live run with a **demo data** badge on the same
 address; see [getting started](https://github.com/Contextum-AI/orca-board/blob/main/docs/getting-started.md).
 
+### In a terminal: `orca-board --tui`
+
+On the machine where Orca runs, `orca-board --tui` (or `uvx orca-board --tui`) shows every live run in the terminal:
+the runs, the workers running now with their agent and run time, the decision gates waiting on you and the newest
+messages, redrawn every two seconds. Ctrl-C quits. It reads the database directly, so no board server needs to run,
+and it works over SSH. `uvx orca-board --demo --tui` shows it on synthetic data.
+
 ### 3. One board for several Orcas
 
 Each Orca keeps its own database. Run a board server next to each remote Orca, reachable over HTTPS on your VPN or

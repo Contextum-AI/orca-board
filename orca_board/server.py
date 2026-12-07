@@ -13,6 +13,7 @@ server (sources.py), on `source=<label>`. With --demo, they answer from a built-
     orca-board                     # serve on 127.0.0.1:${ORCA_BOARD_PORT:-8510}
     orca-board --once              # print one snapshot (active run) as JSON and exit
     orca-board --demo              # serve a synthetic, moving run; no Orca and no database needed
+    orca-board --tui               # live view of every running run in this terminal (Ctrl-C quits)
     python -m orca_board ...       # the same, without the console script
     python3 server.py ...          # the same, from a clone (root shim)
 """
@@ -37,7 +38,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlencode, urlparse
 
-from . import __version__, board_sql, demo, paths, redact, service, sources, terminals, thresholds, units
+from . import __version__, board_sql, demo, paths, redact, service, sources, terminals, thresholds, tui, units
 
 # Static files are found relative to this package, never through the working directory.
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1100,6 +1101,12 @@ def build_parser():
                          "no database (also $%s=1); not with --db or --source" % DEMO_ENV)
     ap.add_argument("--once", action="store_true", help="print one snapshot as JSON and exit")
     ap.add_argument("--run", default="active", help="run id for --once (default: active)")
+    ap.add_argument("--tui", action="store_true",
+                    help="show every live run, its workers, waiting gates and latest messages in this terminal, "
+                         "redrawn every --interval seconds, instead of serving; Ctrl-C quits. Piped, it prints "
+                         "one frame without colour")
+    ap.add_argument("--interval", type=float, default=2.0, metavar="SECONDS",
+                    help="refresh interval for --tui (default: 2, at least 0.5)")
     services = ap.add_mutually_exclusive_group()
     services.add_argument("--print-systemd-unit", action="store_true",
                           help="Linux: print a systemd user unit that starts this executable, and exit")
@@ -1127,6 +1134,16 @@ def build_parser():
                     help="show secrets found in Orca data (tokens, keys, passwords) instead of masking them")
     ap.add_argument("--version", action="version", version="orca-board " + __version__)
     return ap
+
+
+def _tui(fetch, args, source):
+    """`--tui`: tui.run over `fetch`, redacted like the API unless --no-redact."""
+    if args.interval < 0.5:
+        sys.stderr.write("orca-board: --interval must be at least 0.5 seconds\n")
+        return 2
+    _reconfigure(sys.stdout, encoding="utf-8")
+    scrubbed = fetch if args.no_redact else (lambda rp, n: redact.scrub(fetch(rp, n)))
+    return tui.run(scrubbed, interval=args.interval, source=source)
 
 
 def demo_from_env():
@@ -1161,6 +1178,13 @@ def main_demo(args):
         sys.stderr.write("orca-board: %s\n" % exc)
         return 2
     run = demo.DemoRun("Demo")
+    if args.tui:
+        stopping = threading.Event()
+        run.start(stopping)
+        try:
+            return _tui(lambda rp, n: run.snapshot(rp, n), args, "demo data")
+        finally:
+            stopping.set()
     if args.once:
         _reconfigure(sys.stdout, encoding="utf-8")
         try:
@@ -1235,6 +1259,11 @@ def main(argv=None):
     try:
         if args.once:
             return print_once(conn, args.run, redacted=not args.no_redact)
+        if args.tui:
+            if remotes:
+                sys.stderr.write("orca-board: --tui reads this machine's database only; --source is ignored\n")
+            probe = terminals.Probe()
+            return _tui(lambda rp, n: snapshot(conn, rp, n, probe), args, label)
     finally:
         conn.close()
     return serve(path, port, allowed_hosts=allowed, redacted=not args.no_redact,

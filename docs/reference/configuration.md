@@ -7,7 +7,7 @@ For anyone running the board with non-default settings. Command-line flags take 
 ```text
 orca-board [--port PORT] [--db PATH] [--demo] [--allow-host HOST]... [--no-redact]
            [--source LABEL=URL]... [--label LABEL]
-           [--once [--run RUN_ID]] [--version]
+           [--once [--run RUN_ID]] [--tui [--interval SECONDS]] [--version]
            [--print-systemd-unit | --print-launchd-plist | --print-windows-task]
 ```
 
@@ -20,6 +20,8 @@ From a clone, `python3 server.py` takes the same flags.
 | `--demo` | Serve a built-in synthetic run that keeps moving (tasks dispatch and finish, a failure and a retry, gates open and resolve, messages, health flags), to try the board without Orca. No database is looked for or opened, `ORCA_BOARD_DB` and `ORCA_BOARD_SOURCES` are ignored, and the page shows a **demo data** badge. The run starts over every ten minutes. Same port, Host check, CSP and redaction as usual; if a board already runs on 8510, add `--port 8519`. Cannot be combined with `--db`, `--source` or a `--print-…` flag (exit status `2`). With `--once`, prints a snapshot of the synthetic run. |
 | `--once` | Print one snapshot of the active run as JSON (the `/api/snapshot` shape) and exit. |
 | `--run RUN_ID` | With `--once`: the run to print instead of the active one. |
+| `--tui` | Show the board in this terminal instead of serving it: every live run (a worker holds a task, a gate waits or its coordinator is open), the workers running now with agent, state and run time, the decision gates waiting on you, and the newest messages (heartbeats hidden). Redraws every `--interval` seconds; Ctrl-C quits. Reads this machine's database only (`--source` is ignored) and redacts like the API unless `--no-redact`. Piped (`orca-board --tui \| less`), it prints one frame without colour and exits. `NO_COLOR` turns colour off. With `--demo`, shows the synthetic run. |
+| `--interval SECONDS` | With `--tui`: seconds between redraws. Default `2`, at least `0.5`. |
 | `--allow-host HOST` | Also answer requests whose `Host` header is `HOST`. Repeatable. `name:port` allows that port only; a bare `name` allows any port. Use it when the browser reaches the board under another name or port, for example an SSH tunnel on local port 8511 (`--allow-host localhost:8511 --allow-host 127.0.0.1:8511`) or a VPN name. No schemes, paths or wildcards. See [host check](#host-check). |
 | `--source LABEL=URL` | Also show another orca-board server, for example a remote Orca host's board: `--source "Remote=https://board.example.ts.net"`. Repeatable, at most 8. See [sources](#sources). |
 | `--label LABEL` | The name of this board's own database next to its sources. Default `This machine`. |
