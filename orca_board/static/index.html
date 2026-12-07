@@ -2392,7 +2392,8 @@ function showNoServer() {
   const box = $('#empty');
   const switchHint = net.localHint && net.localHint() ? LOCAL_HINT : '';
   if (!(net.firstRun && net.firstRun())) {
-    box.textContent = 'Cannot reach the Orca Board server.' + (net.hint() ? ' ' + net.hint() : '') + (switchHint ? ' ' + switchHint : '');
+    // In Orca the sources may be the built-in local one, not a server: say which in the run rail, not here.
+    box.textContent = (net.inOrca ? 'No board source answers.' : 'Cannot reach the Orca Board server.') + (net.hint() ? ' ' + net.hint() : '') + (switchHint ? ' ' + switchHint : '');
     return;
   }
   const card = el('div', 'setup');
@@ -2443,7 +2444,7 @@ function connect() {
   es = src;
   const g = guard = net.inOrca ? null : staleGuard(window, STALE_MS, probeHealth, () => {
     if (es !== src) return;
-    console.warn('Podwatch: no event for ' + STALE_MS / 1000 + ' s and /api/health does not answer; reconnecting');
+    console.warn('Orca Board: no event for ' + STALE_MS / 1000 + ' s and /api/health does not answer; reconnecting');
     src.close(); es = null; guard = null;
     scheduleReconnect();
   });
