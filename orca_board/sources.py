@@ -20,7 +20,7 @@ import threading
 import time
 from urllib.parse import urlencode, urlsplit
 
-from . import __version__
+from . import __version__, redact
 
 DEFAULT_LABEL = "This machine"
 SOURCES_ENV = "ORCA_BOARD_SOURCES"
@@ -153,7 +153,8 @@ def query_for(path, query):
 
 
 def short_error(exc):
-    """One short line for an error from a source: no tracebacks, no headers, at most 160 characters."""
+    """One short line for an error from a source: no tracebacks, no headers, secrets masked, at most
+    160 characters."""
     if isinstance(exc, ssl.SSLCertVerificationError):
         text = "certificate not trusted (%s)" % (exc.verify_message or "verification failed")
     elif isinstance(exc, (socket.timeout, TimeoutError)):
@@ -164,8 +165,8 @@ def short_error(exc):
         text = "host name not found"
     else:
         text = str(exc) or exc.__class__.__name__
-    text = "".join(c if 31 < ord(c) < 127 else " " for c in text)
-    return text[:160]
+    text, _ = redact.redact_then_cap(text, 160)  # masked before the cut, which could split a secret
+    return "".join(c if 31 < ord(c) < 127 else " " for c in text)
 
 
 class SourceError(Exception):

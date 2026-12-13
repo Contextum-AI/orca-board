@@ -29,7 +29,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATIC = os.path.join(ROOT, "orca_board", "static")
 sys.path.insert(0, ROOT)
 
-from orca_board import redact, server  # noqa: E402
+from orca_board import board_sql, redact, server  # noqa: E402
 from tests import fixture_db as F  # noqa: E402
 
 
@@ -632,6 +632,60 @@ class RedactApiTests(unittest.TestCase):
             proc.terminate()
             proc.wait(timeout=10)
             proc.stderr.close()
+
+
+class RedactBeforeCutTests(unittest.TestCase):
+    """Text that is cut to a length is masked first, so a cut never leaves the start of a secret. The plugin's
+    reader has the same cases in tests/plugin/hardening.test.ts."""
+
+    TOKEN = FAKES["github-token"][0]
+
+    def test_wherever_the_cut_falls(self):
+        for before in range(0, len(self.TOKEN) + 2):
+            text = "x" * (99 - before) + " " + self.TOKEN + " and more text after it " * 20
+            out, cut = redact.redact_then_cap(text, 100)
+            self.assertTrue(cut)
+            self.assertLessEqual(len(out), 100)
+            self.assertNotIn(self.TOKEN[:5], out, before)
+
+    def test_masking_never_brings_a_split_secret_into_view(self):
+        # The first secrets shrink by so much that the end of the part read shows: it must not end in a secret.
+        long = "Bearer " + "a1B2" * 500
+        for pad in range(0, 60):
+            text = (long + " ") * 2 + "y" * (100 + redact.MARGIN - 2 * len(long) - 2 - 60 + pad) + " " + self.TOKEN + " z"
+            out, _ = redact.redact_then_cap(text, 100)
+            self.assertNotIn("a1B2", out)
+            self.assertNotIn(self.TOKEN[:5], out, pad)
+
+    def test_truncated_only_when_text_was_left_out(self):
+        self.assertEqual(redact.redact_then_cap("a" * 10, 10), ("a" * 10, False))
+        self.assertEqual(redact.redact_then_cap("a" * 11, 10), ("a" * 10, True))
+        self.assertEqual(redact.redact_then_cap("", 10), ("", False))
+
+    def test_a_large_body_is_quick(self):
+        t = time.monotonic()
+        redact.redact_then_cap("a-" * 200_000, 4000)
+        self.assertLess(time.monotonic() - t, 5.0)
+
+    def test_message_bodies_and_title_patterns(self):
+        with tempfile.TemporaryDirectory(prefix="orca-board-cut-") as tmp:
+            db = F.build(os.path.join(tmp, "orchestration.db"))
+            w = sqlite3.connect(db)
+            w.execute("UPDATE messages SET body = ? WHERE sequence = 6", ("w" * 3989 + " " + self.TOKEN + " tail " * 9,))
+            w.execute("UPDATE tasks SET task_title = ?", ("t" * 69 + " " + self.TOKEN,))
+            w.commit()
+            w.close()
+            for redacted in (True, False):
+                conn = board_sql.connect(db, redacted)
+                try:
+                    body = next(m for m in board_sql.messages(conn) if m["sequence"] == 6)
+                    pattern = conn.execute("SELECT title_pattern(task_title) FROM tasks LIMIT 1").fetchone()[0]
+                finally:
+                    conn.close()
+                self.assertTrue(body["body_truncated"])
+                self.assertEqual(len(body["body"]), 4000)
+                self.assertEqual(self.TOKEN[:5] in body["body"], not redacted)
+                self.assertEqual(self.TOKEN[:4] in pattern, not redacted)
 
 
 # --------------------------------------------------------------------------------------------- supply chain

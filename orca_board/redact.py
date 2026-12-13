@@ -59,6 +59,27 @@ def redact(text):
     return text
 
 
+# How far past the cap a text is still read for secrets. The patterns are slow on very long unbroken text, so
+# the whole of a large body is not run through them; no known secret shape but a huge JSON Web Token is longer.
+MARGIN = 4096
+
+
+def redact_then_cap(text, cap):
+    """(`text` with its secrets masked first and then cut to `cap` characters, whether text was left out).
+
+    Cutting first would leave the start of a secret that the cut splits, too short for any pattern. The part
+    read ends at white space, so it splits no token of its own: masking can shorten the text enough to bring
+    the end of that part into view. The plugin's reader does the same (redactThenCap in src/local/redact.ts)."""
+    part = text[:cap + MARGIN]
+    more = len(part) < len(text)
+    if more:
+        end = max(part.rfind(c, cap) for c in " \t\r\n")
+        if end >= 0:
+            part = part[:end]
+    out = redact(part)
+    return out[:cap], more or len(out) > cap
+
+
 def scrub(obj):
     """A copy of a JSON-able value with `redact()` applied to every string value (dict keys are kept)."""
     if isinstance(obj, str):
