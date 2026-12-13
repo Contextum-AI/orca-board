@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import vm from 'node:vm'
+import { boardOrigin } from '../../orca-panel/src/relay.ts'
 
 const PAGE = new URL('../../orca_board/static/index.html', import.meta.url)
 const html = readFileSync(PAGE, 'utf8')
@@ -29,6 +30,24 @@ function load(win: any) {
     net.sources = () => JSON.parse(JSON.stringify(sources()))
   }
   return net
+}
+
+/** The run rail as the page draws it, with the page's own renderRail: each source heading's text and tooltip. */
+function railHeadings(net: any): { text: string; title: string }[] {
+  const source = /\nfunction renderRail\(\) \{\n[\s\S]*?\n\}\n/.exec(html)
+  assert.ok(source, 'renderRail is in the page')
+  const el = (_tag: string, cls = '', text = '') => ({
+    cls, text: String(text), title: '', kids: [] as any[], append(...kids: any[]) { this.kids.push(...kids) }
+  })
+  let items: any[] = []
+  const ul = { replaceChildren: (...kids: any[]) => { items = kids } }
+  const groupRuns = () => ({ perSource: { get: () => [] }, counts: new Map(), shared: [] })
+  vm.runInNewContext(`${source![0]}\nrenderRail()`, {
+    Map, String, el, net, groupRuns, $: () => ul, S: { runs: new Map(), run: null }, railKids: null,
+    railNow: () => 0, supersededBy: () => new Map(), railGroups: () => []
+  })
+  const text = (n: any): string => n.text + n.kids.map(text).join(' ')
+  return items.filter((i) => i.cls.startsWith('src-h')).map((i) => ({ text: text(i), title: i.title }))
 }
 
 function fakeDocument() {
@@ -353,6 +372,51 @@ test('an .orcaboard file can pin a source by label, or its own baseUrl; empty me
       console.warn = warn
     }
   }
+})
+
+test('the address in an .orcaboard file is shown only once the worker has accepted it', async () => {
+  const file = (baseUrl: string) => fakeFrame({ document: editorDoc(JSON.stringify({ baseUrl })).document })
+  // Refused by the worker's own rule; that its message does not repeat the address is relay.test.ts's to check.
+  const refusal = 'baseUrl not allowed; change it in this .orcaboard file.'
+  const secret = 'hunter2-not-a-real-one'
+  for (const bad of [`http//ada:${secret}@board`, `https://ada:${secret}@board.example.ts.net`, `https://board.example.ts.net/?key=${secret}`]) {
+    const f = file(bad)
+    const request = f.win.orca.plugin.request
+    const before: any[] = []
+    let net: any = null
+    f.win.orca.plugin.request = async (name: string, input: any) => {
+      if (name === 'board.get') {
+        before.push(...railHeadings(net))
+        if (!boardOrigin(input.baseUrl)) throw new Error(refusal)
+      }
+      return request(name, input)
+    }
+    net = load(f.win)
+    await net.ready
+    await assert.rejects(net.fetch('/api/snapshot?run=active'), /baseUrl not allowed/)
+    assert.equal(before[0].title, 'address not checked yet', 'while the worker is being asked')
+    const [heading] = railHeadings(net)
+    assert.match(heading.text, /\.orcaboard file.*unreachable/)
+    assert.equal(heading.title, refusal)
+    assert.equal(net.sources()[0].address, null)
+    const seen = JSON.stringify([before, railHeadings(net), net.sources(), net.hint()])
+    for (const part of [secret, 'ada', 'board.example']) assert.equal(seen.includes(part), false, `${part} of ${bad}`)
+  }
+
+  const good = file('http://127.0.0.1:8520/')
+  const net = load(good.win)
+  await net.ready
+  assert.equal(good.requests.find((q) => q.name === 'board.get')!.input.baseUrl, 'http://127.0.0.1:8520/', 'sent as the file says it')
+  const [heading] = railHeadings(net)
+  assert.match(heading.text, /127\.0\.0\.1:8520/)
+  assert.equal(heading.title, 'http://127.0.0.1:8520')
+
+  // An allowed address where no server answers is shown too: the person has to find out which one it is.
+  const dead = file('http://127.0.0.1:8520')
+  dead.down.add('pinned')
+  const off = load(dead.win)
+  await off.ready
+  assert.match(railHeadings(off)[0].title, /^http:\/\/127\.0\.0\.1:8520\n/)
 })
 
 test('a plain run id from an .orcaboard file is looked up on every source', async () => {

@@ -922,13 +922,16 @@ function filterMatches(terms, b, coord) {
   for (const r of b.subruns || []) look('subrun:' + r.id, textOf(r, RUN_TEXT));
   return new Set([...found].filter(([, have]) => have.size === terms.length).map(([id]) => id));
 }
-// What a key press asks for: 'filter', 'done', 'fit', 'replay', 'escape' or null. `typing`: the key goes into a
-// field, `inFilter`: that field is the filter. Escape in any other field or list is that control's own (it closes a
-// list). With Ctrl, Alt or Cmd a key belongs to the browser or Orca. '/' needs Shift on some keyboards.
-function shortcutOf(e, typing, inFilter) {
+const isControl = (n) => !!n && (!!n.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(n.tagName));
+// Letters typed into a field or a list are text; the replay slider takes no letters.
+const isTyping = (n) => isControl(n) && !(n.tagName === 'INPUT' && n.type === 'range');
+// What a key press asks for: 'filter', 'done', 'fit', 'replay', 'escape' or null. `filter` is the filter field.
+// Escape in any other field, list or slider is that control's own (it closes a list). With Ctrl, Alt or Cmd a key
+// belongs to the browser or Orca. '/' needs Shift on some keyboards.
+function shortcutOf(e, filter) {
   if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return null;
-  if (e.key === 'Escape') return typing && !inFilter ? null : 'escape';
-  if (typing || e.repeat) return null;
+  if (e.key === 'Escape') return isControl(e.target) && e.target !== filter ? null : 'escape';
+  if (isTyping(e.target) || e.repeat) return null;
   if (e.key === '/') return 'filter';
   return e.shiftKey ? null : { d: 'done', f: 'fit', r: 'replay' }[String(e.key).toLowerCase()] || null;
 }
@@ -987,7 +990,10 @@ function boardTransport(win, relay) {
     src.status = status; src.detail = detail || ''; notify();
   };
   const byId = (id) => sources.find((s) => s.id === id) || null;
-  const usable = () => sources.filter((s) => s.address);
+  // `baseUrl` is what an .orcaboard file says, only ever sent to the worker; `address` is what the page shows. A file's
+  // address may be refused, and may then hold a password, so it has no `address` until the worker has accepted it.
+  const readable = (s) => !!(s.address || s.baseUrl);
+  const usable = () => sources.filter(readable);
   const compose = (src, id) => src.id + SEP + id;
   const decompose = (value) => {
     const s = value == null ? '' : String(value);
@@ -1007,7 +1013,7 @@ function boardTransport(win, relay) {
     u.searchParams.forEach((v, k) => { query[k] = v; });
     return { path: u.pathname, query };
   };
-  const target = (src) => (src.pinned ? { baseUrl: src.address } : { source: src.pid });
+  const target = (src) => (src.baseUrl ? { baseUrl: src.baseUrl } : { source: src.pid });
   let alone = true;  // one plugin source (always so in a browser): a server's sources keep their own labels
   const resp = (status, text) => ({ ok: status >= 200 && status < 300, status, text: async () => text, json: async () => JSON.parse(text) });
 
@@ -1021,11 +1027,19 @@ function boardTransport(win, relay) {
     src.runs = new Map(asArray(runs).map((r) => [String(r.id), tagRun(src, r)]));
     if (inject && current && !current.closed && current.src !== src) for (const r of src.runs.values()) current.inject('run', r);
   }
+  // The worker answers a request only for an address its rules allow (relay.ts resolveTarget): now it can be shown.
+  function accepted(src) {
+    if (!src.baseUrl || src.address) return;
+    const url = new URL(src.baseUrl);
+    src.address = url.origin; src.label = url.host;
+    notify();
+  }
   async function get(src, path, query) {
     let a;
     if (src.sub != null) query = Object.assign({}, query, { source: src.sub });
     try { a = await plugin.request('board.get', Object.assign({ path, query }, target(src))); }
     catch (e) { markDown(src, (e && e.message) || String(e)); throw e; }
+    accepted(src);
     if (!a || !a.status) { const msg = (a && a.error) || 'board server not reachable'; markDown(src, msg); throw new TypeError(msg); }
     let text = a.text;
     if (a.more) {
@@ -1043,7 +1057,7 @@ function boardTransport(win, relay) {
   // per source: its own database keeps this entry (and its run ids), each other source gets a new
   // one. A source the plugin already lists under the same address is not listed twice.
   async function expand(src) {
-    if (src.probed || !src.address) return;
+    if (src.probed || !readable(src)) return;
     src.probed = true;
     let r;
     try { r = await get(src, '/api/sources', {}); } catch (e) { src.probed = false; return; }
@@ -1055,7 +1069,7 @@ function boardTransport(win, relay) {
     const known = new Set(sources.map((s) => s.address).filter(Boolean));
     const name = (s) => (alone ? s.label : src.label + ' · ' + s.label);
     const extra = list.filter((s) => s !== local && !(s.address && known.has(String(s.address)))).map((s, k) => ({
-      id: src.id + '.' + (k + 1), pid: src.pid, label: name(s), address: src.address, pinned: src.pinned, sub: s.label,
+      id: src.id + '.' + (k + 1), pid: src.pid, label: name(s), address: src.address, baseUrl: src.baseUrl, sub: s.label,
       shown: s.address ? String(s.address) : '', status: s.status === 'unreachable' ? 'unreachable' : 'connecting',
       detail: s.status === 'unreachable' && s.error ? String(s.error) : '', runs: new Map(), fails: 0, timer: null, probed: true }));
     src.sub = local.label;
@@ -1066,7 +1080,7 @@ function boardTransport(win, relay) {
   }
   // Keeps every source's run list and status current; a source with an open stream is kept current by it.
   async function poll(src) {
-    if (!src.address) return;
+    if (!readable(src)) return;
     if (current && !current.closed && current.src === src) { schedule(src, POLL_MS); return; }
     if (src.status === 'unreachable') setStatus(src, 'reconnecting', src.detail);
     try {
@@ -1265,9 +1279,7 @@ function boardTransport(win, relay) {
     }
     let list = [];
     if (cfg.baseUrl) {
-      let label = cfg.baseUrl;
-      try { label = new URL(cfg.baseUrl).host; } catch (e) { /* the worker refuses it with the reason */ }
-      list = [{ id: 'file', label, address: cfg.baseUrl, pinned: true }];
+      list = [{ id: 'file', label: '.orcaboard file', address: null, baseUrl: cfg.baseUrl }];
     } else {
       try {
         const got = await plugin.request('board.sources', {});
@@ -1283,8 +1295,8 @@ function boardTransport(win, relay) {
       }
     }
     for (const s of list) {
-      sources.push({ id: String(s.id), pid: String(s.id), label: String(s.label), address: s.address || null, pinned: !!s.pinned,
-        status: s.address ? 'connecting' : 'unreachable', detail: s.address ? '' : String(s.error || 'address refused'),
+      sources.push({ id: String(s.id), pid: String(s.id), label: String(s.label), address: s.address || null, baseUrl: s.baseUrl || null,
+        status: readable(s) ? 'connecting' : 'unreachable', detail: readable(s) ? '' : String(s.error || 'address refused'),
         runs: new Map(), fails: 0, timer: null, probed: false, sub: null, shown: s.shown ? String(s.shown) : '',
         fallback: s.fallback ? String(s.fallback) : '' });
     }
@@ -1310,7 +1322,7 @@ function boardTransport(win, relay) {
     firstRun: () => {
       if (!inOrca || sources.length !== 1) return false;
       const s = sources[0];
-      return !s.pinned && s.address === DEFAULT_LOCAL && !s.everUp && s.fails > 0;
+      return !s.baseUrl && s.address === DEFAULT_LOCAL && !s.everUp && s.fails > 0;
     },
     // Why the built-in local source fell back to DEFAULT_LOCAL ('' when it did not).
     fallback: () => (sources.length === 1 && sources[0].fallback) || '',
@@ -1320,7 +1332,7 @@ function boardTransport(win, relay) {
     localHint: () => {
       if (!inOrca || !localAvailable || sources.length !== 1) return false;
       const s = sources[0];
-      return !s.pinned && !s.fallback && /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(String(s.address || ''))
+      return !s.baseUrl && !s.fallback && /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(String(s.address || ''))
         && !s.everUp && s.fails > 0;
     },
     // "Show in Orca": only inside Orca, and only when the plugin's worker can focus a terminal there.
@@ -1579,7 +1591,7 @@ function renderRail() {
     h.append(el('i'), el('span', 'src-label', src.label),
       el('span', 'src-count', own + (own === 1 ? ' run' : ' runs') + (both ? ' · ' + both + ' shared' : '')),
       el('span', 'src-state', src.status));
-    h.title = (src.address || 'address refused') + (src.detail ? '\n' + src.detail : '');
+    h.title = [src.address, src.detail].filter(Boolean).join('\n') || 'address not checked yet';
     items.push(h);
     if (net.firstRun && net.firstRun()) items.push(el('li', 'src-err setup', 'no board server yet; see the setup steps'));
     else if (src.status === 'unreachable' && src.detail) items.push(el('li', 'src-err', src.detail));
@@ -3204,10 +3216,8 @@ $('#liveBtn').addEventListener('click', goLive);
 $('#playBtn').addEventListener('click', () => (R.playing ? pause() : play()));
 $('#scrub').addEventListener('input', (e) => { pause(); seek(Number(e.target.value)); });
 $('#filter').addEventListener('input', (e) => setFilter(e.target.value));
-// Letters typed into a field or a list are text; the replay slider takes no letters.
-const isTyping = (n) => !!n && (n.isContentEditable || /^(TEXTAREA|SELECT)$/.test(n.tagName) || (n.tagName === 'INPUT' && n.type !== 'range'));
 document.addEventListener('keydown', (e) => {
-  const field = $('#filter'), what = shortcutOf(e, isTyping(e.target), e.target === field);
+  const field = $('#filter'), what = shortcutOf(e, field);
   if (what === 'escape') {
     // In the field, Escape clears it and gives the keys back to the board. Elsewhere the side panel goes first.
     if (e.target === field) { setFilter(''); field.blur(); }
