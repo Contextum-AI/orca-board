@@ -1,8 +1,8 @@
 # What Podwatch reads, and where data goes
 
 A reviewer's inventory of everything the plugin touches. The code it describes is in `src/` and `shared/`; the
-tests that hold it true are `access.test.ts`, `hardening.test.ts`, `terminals.test.ts` and `local.test.ts` in the
-repository's `tests/plugin/` (they use a synthetic database, never a real one).
+tests that hold it true are `access.test.ts`, `hardening.test.ts`, `terminals.test.ts`, `watchers.test.ts`,
+`relay.test.ts` and `local.test.ts` in the repository's `tests/plugin/` (they use a synthetic database, never a real one).
 
 ## 1. The one local file: `orchestration.db`
 
@@ -93,9 +93,13 @@ tables, extra ones included. It compares them with the list above and sends only
 The local reader's order (`src/local/redact.ts`):
 
 1. It reads the rows.
-2. It masks each message body and only then cuts it to 4000 characters (`redactThenCap`), so the cut never splits a
-   secret that a pattern would have matched. Task titles are masked before the profiles cut them to 80-character
-   patterns, too.
+2. It cuts two kinds of text to a length, and masks both before the cut:
+   - **Message bodies** (cut to 4000 characters, `redactThenCap`) are masked in a bounded part only: the 4000 characters
+     shown and at most 4096 more (`REDACT_MARGIN`), up to the last white space in those. Text after that is not looked
+     at, and it is not shown either. A secret that the cut would split is masked when that part holds enough of it for
+     its pattern to match; the limit of this is under "What it does not cover".
+   - **Task titles** (cut to 80 characters for the profiles' patterns, `title_pattern`) are masked over their whole
+     length, so there is no such limit.
 3. It builds the JSON answer and passes every **string value** of it (message bodies and subjects, task specs and
    results, gate questions, everything) through the same patterns once more (`scrub`) before it leaves the worker.
    Error answers are included, also the one of an event stream that cannot open.
@@ -120,10 +124,16 @@ What it does not cover:
   keyed by status and type, and the profiles group dispatches by agent name and by a pattern made from task titles
   (`title_pattern`). The patterns are made from masked titles; statuses, types and agent names are passed on as
   they are.
-- **One unbroken run of text longer than 4096 characters across the cut.** The patterns are slow on very long text, so
-  a body is masked up to the last white space within 4096 characters past the 4000 it shows (`REDACT_MARGIN`). Only a
-  secret with no white space in it that starts before the cut and goes on for more than 4096 characters after it (a
-  huge JSON Web Token) can still be split. A private key block is masked to the end either way.
+- **A secret that goes on for more than 4096 characters past the cut of a message body.** The patterns are slow on
+  very long text, so only the bounded part of step 2 is searched. A secret that starts in the 4000 characters shown and
+  whose pattern needs text beyond that part (a huge JSON Web Token, whose last section lies there) is not matched, and
+  its start stays visible. A private key block is masked to the end of the part either way.
+- **On a board server: a secret directly after a non-ASCII letter.** Every pattern but `private-key` and
+  `aws-secret-key` has to start at a word boundary (`\b` in `shared/redact.json`). The plugin's JavaScript counts only
+  ASCII letters, digits and `_` as word characters; the server's Python also counts other letters, such as `é` or `ß`.
+  So a token, a `NAME=value` or a URL with a password that is glued to such a letter (`éghp_…`) is masked by the
+  plugin's local reader but can be missed by a board server, whose answers the worker passes on as they are.
+  `tests/test_redact_data.py` records the difference.
 - **Shapes the patterns do not know.** Redaction masks the listed shapes only.
 
 A board server redacts its answers itself with the same file (unless whoever runs it starts it with `--no-redact`);
@@ -137,7 +147,8 @@ The worker starts HTTP requests only at these addresses:
   per line. `local` (the default, `This desktop = local`) is the database above: no network at all. Any other address
   must be loopback `http` (`127.0.0.1`, `localhost` or `[::1]`, any port) or `https` with a host name (no IP
   address), with no path, query or credentials (`boardOrigin` in `src/relay.ts`). Anything else is refused and shown
-  as an error on that line.
+  as an error on that line, which names the rule and the line's label but never repeats the address: it may hold a
+  password.
 - A `.orcaboard` file the user opens may name its own `baseUrl`, under the same rules.
 - `http://127.0.0.1:8510` (a board server on this computer) in place of a `local` line, when the built-in reader
   cannot run in this Orca: its worker runtime has no `node:sqlite`, or the reader fails to start (for example when
@@ -164,7 +175,11 @@ Orca host API calls (these stay inside Orca; they are no network requests):
 - **Is a run's coordinator still open** (`src/local/terminals.ts`), for the `coordinator_open` field that folds a run
   into Ended: `workspace.list`, then `terminal.list` for the workspaces with live terminals and for Orca's floating
   terminals (capability `workspace:read`, nothing else). It asks at most once every 30 s, and only while a view reads
-  the `local` source. Of the answers it keeps the terminal ids, in memory; names, paths and titles are dropped, and
+  the `local` source: a full board with an open stream, or an open compact panel (`Watchers` in `src/worker.ts`). A view
+  gives its stream or watch back when it closes; one that vanished without doing so loses it after 45 s (full board) or
+  90 s (compact panel). Changing Board sources starts nothing while no panel is open. A listing that is under way when
+  the last view closes may finish. One that takes longer than 10 s is given up: it makes no further call, its late
+  answers are dropped, and no new listing starts while one of its calls is still open. Of the answers it keeps the terminal ids, in memory; names, paths and titles are dropped, and
   nothing of it goes to a board server.
 - `settings:own` is for reading the Board sources setting and noticing when it changes.
 

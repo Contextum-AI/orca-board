@@ -138,8 +138,12 @@ resolutions, message subjects and bodies, run objectives) and the output of `--o
 strings, and each match is replaced with a marker such as `[redacted:github-token]`. Recognised: GitHub tokens,
 OpenAI and Anthropic keys, AWS access keys and secret keys, Slack tokens, Google API keys, JWTs, PEM private keys,
 `Bearer` tokens, `user:password@` in URLs, and values of keys named like `*TOKEN*`, `*SECRET*`, `*PASSWORD*` or
-`*API_KEY*`. A message body is masked before it is cut to 4000 characters. It is pattern matching, so a secret without a recognisable shape is not caught. The database is never
+`*API_KEY*`. It is pattern matching, so a secret without a recognisable shape is not caught. The database is never
 changed. `--no-redact` turns it off. The patterns are in `orca_board/redact.json`.
+
+Two limits: a message body is masked before it is cut to 4000 characters, over those and at most 4096 more, so a secret
+that runs on past that can still be split; and most patterns start at a word boundary, where Python counts a letter such
+as `é` as part of the word, so a secret directly after such a letter is missed.
 
 ## Limits
 

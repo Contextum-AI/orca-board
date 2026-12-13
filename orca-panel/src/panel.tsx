@@ -63,9 +63,24 @@ async function refresh(): Promise<void> {
   set(overview, answer)
 }
 
+/** This panel's id while it is open: the worker follows the sources for it (board.watch), and for nobody else. */
+let viewer: string | null = null
+
+/** Asks the worker to follow the chosen run for this panel, or to go on. False when it had not been following. */
+async function watch(): Promise<boolean> {
+  if (!viewer) return true
+  return (await plugin.request('board.watch', { viewer, run: read(runChoice) })).renewed
+}
+
 async function follow(): Promise<void> {
   await refresh()
-  await plugin.request('board.watch', { run: read(runChoice) })
+  await watch()
+}
+
+/** Every CLOCK_MS: the clock goes on and the lease is renewed; after a gap (a computer that slept) read again. */
+async function tick(): Promise<void> {
+  set(clock, Date.now())
+  if (!(await watch())) await refresh()
 }
 
 function choose(value: unknown): void {
@@ -78,8 +93,15 @@ export function setup(ctx: PanelContext): void {
   ctx.subscriptions.push(plugin.on('board.changed', () => void refresh()))
   ctx.subscriptions.push(plugin.on('board.stream', ({ source, connected }) => update(live, (m) => ({ ...m, [source]: connected }))))
   ctx.subscriptions.push(plugin.on('board.sources.changed', () => (set(runChoice, 'active'), void follow())))
-  const ticking = setInterval(() => set(clock, Date.now()), CLOCK_MS)
-  ctx.subscriptions.push({ dispose: () => clearInterval(ticking) })
+  const id = (viewer = `compact-${Math.random().toString(36).slice(2, 12)}`)
+  const ticking = setInterval(() => void tick().catch(() => {}), CLOCK_MS)
+  ctx.subscriptions.push({
+    dispose: () => {
+      clearInterval(ticking)
+      if (viewer === id) viewer = null
+      void plugin.request('board.unwatch', { viewer: id }).catch(() => {})
+    }
+  })
   void follow()
 }
 

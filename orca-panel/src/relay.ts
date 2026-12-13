@@ -129,7 +129,9 @@ export interface LocalAvailability {
  * The address `local` is the built-in local source; when this Orca cannot run it (`local.available` false),
  * it falls back to a board server at DEFAULT_BASE_URL, unless another entry already reads that address.
  * A line without a label is labelled by its host (`local`: "This desktop"); `#` starts a comment line.
- * Refused addresses stay in the list with an error, so the views can say what is wrong with which entry.
+ * Refused addresses stay in the list with an error, so the views can say what is wrong with which entry. The
+ * address itself is never repeated, not even in part: it may hold a password or a token (and a line without a label
+ * that has a `=` in its address splits there, so a label that looks like an address is not repeated either).
  * The setting itself is never rewritten.
  */
 export function parseSources(text: unknown, local: LocalAvailability = { available: true }): BoardSource[] {
@@ -144,7 +146,7 @@ export function parseSources(text: unknown, local: LocalAvailability = { availab
     return { value, label, isLocal: value.toLowerCase() === LOCAL }
   })
   const httpAddresses = new Set(parsed.filter((p) => !p.isLocal).map((p) => boardOrigin(p.value)).filter(Boolean))
-  for (const { value, label: given, isLocal } of parsed) {
+  for (const [i, { value, label: given, isLocal }] of parsed.entries()) {
     let address: string | null
     let fallback: string | undefined
     if (isLocal && local.available) address = LOCAL
@@ -155,15 +157,15 @@ export function parseSources(text: unknown, local: LocalAvailability = { availab
       httpAddresses.add(DEFAULT_BASE_URL) // a second local entry is not a second copy of it
       fallback = local.reason || 'the built-in local source is not available in this Orca'
     } else address = boardOrigin(value)
-    let label = given
-    if (!label) label = isLocal ? 'This desktop' : address ? new URL(address).host : value.slice(0, 40) || 'Board'
+    let label = address || !/[:/@?#]/.test(given) ? given : ''
+    if (!label) label = isLocal ? 'This desktop' : address ? new URL(address).host : `Entry ${i + 1}`
     let unique = label
     for (let n = 2; labels.has(unique.toLowerCase()); n++) unique = `${label} (${n})`
     labels.add(unique.toLowerCase())
     const source: BoardSource = { id: `s${out.length + 1}`, label: unique, address }
     if (isLocal && local.available) source.kind = 'local'
     if (fallback) source.fallback = fallback
-    if (!address) source.error = `address not allowed: "${value.slice(0, 80)}"; ${SOURCE_RULE}. Change it in ${SETTINGS_PATH}.`
+    if (!address) source.error = `address not allowed; ${SOURCE_RULE}. Change it in ${SETTINGS_PATH}.`
     out.push(source)
   }
   return out.length ? out : parseSources(DEFAULT_SOURCES, local)
@@ -181,7 +183,7 @@ export function resolveTarget(input: { source?: unknown; baseUrl?: unknown } | u
   const requested = input?.baseUrl
   if (requested !== undefined && requested !== null && requested !== '') {
     const address = boardOrigin(requested)
-    if (!address) throw refuse(`baseUrl not allowed: ${String(requested).slice(0, 80)}; ${ADDRESS_RULE}. Change it in this .orcaboard file.`)
+    if (!address) throw refuse(`baseUrl not allowed; ${ADDRESS_RULE}. Change it in this .orcaboard file.`)
     return { address, label: new URL(address).host, fix: 'change baseUrl in this .orcaboard file' }
   }
   const id = input?.source

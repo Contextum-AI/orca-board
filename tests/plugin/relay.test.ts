@@ -127,9 +127,39 @@ test('the Board sources setting: label = address per line, refused entries kept 
     ['s4', 'Bad', null],
     ['s5', 'Build server (2)', 'http://127.0.0.1:8511']
   ])
-  assert.match(list[3].error!, /not allowed: "http:\/\/10\.0\.0\.5:8510".*Settings → Plugins → Podwatch → Board sources/)
+  assert.match(list[3].error!, /^address not allowed; use local .*Settings → Plugins → Podwatch → Board sources/)
   assert.deepEqual(parseSources('A = http://127.0.0.1:8519, B = http://127.0.0.1:8520').map((s) => s.label), ['A', 'B'])
   assert.equal(parseSources(Array.from({ length: 12 }, (_, i) => `S${i} = http://127.0.0.1:${9000 + i}`).join('\n')).length, 8)
+})
+
+test('a refused address is never repeated, whole or in part: it may hold a password or a token', () => {
+  const secret = 'hunter2' + 'hunter2'
+  const bad = [
+    `https://ada:${secret}@board.example.com`,
+    `https://board.example.com/?token=${secret}`,
+    `https://${secret}.example.com/path`,
+    `http://10.0.0.5/${secret}`,
+    secret,
+    `${'x'.repeat(30)}${secret}`
+  ]
+  const told = (v: unknown) => JSON.stringify(v)
+  for (const address of bad) {
+    for (const line of [address, `Build server = ${address}`]) {
+      const [source] = parseSources(line)
+      assert.equal(source.address, null, line)
+      assert.match(source.error!, /^address not allowed; use local/)
+      assert.equal(source.label, line === address ? 'Entry 1' : 'Build server')
+      assert.ok(!told(source).includes('hunter'), told(source))
+      assert.throws(() => resolveTarget({ source: 's1' }, [source]), (e: any) => isRefusal(e) && !e.message.includes('hunter'))
+    }
+    assert.throws(() => resolveTarget({ baseUrl: address }, []),
+      (e: any) => isRefusal(e) && /^baseUrl not allowed; use http/.test(e.message) && !e.message.includes('hunter'))
+  }
+  // An address with '=' and no label splits there: the part before it is no label.
+  const [split] = parseSources(`https://ada:${secret}@board.example.com/?a=b`)
+  assert.equal(split.label, 'Entry 1')
+  assert.ok(!told(split).includes('hunter'))
+  assert.deepEqual(parseSources(`http://127.0.0.1:8519, ${secret}`).map((s) => s.label), ['127.0.0.1:8519', 'Entry 2'])
 })
 
 test('Board sources: the default is the built-in local source; the old default line is kept as a board server', () => {

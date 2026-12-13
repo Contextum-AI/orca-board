@@ -4,7 +4,7 @@
 // view has another data path to orchestration.db. Orca transpiles this file when it loads.
 //
 // Two kinds of view ask it for data:
-// - the compact components panel (src/panel.tsx): board.snapshot / board.watch, shaped here;
+// - the compact components panel (src/panel.tsx): board.snapshot / board.watch / board.unwatch, shaped here;
 // - the full board page (shared/static/index.html, a copy of orca_board/static/index.html, as the
 //   html panel and the .orcaboard editor): board.get / board.stream.*, relayed as the server sent them (src/relay.ts).
 import type { OrcaWorkerApi } from 'orca/worker'
@@ -281,36 +281,109 @@ export class Watcher {
   }
 }
 
-/** The compact panel's event watchers, one per source, so one unreachable source never stops the others. */
-class Watchers {
+/** A compact panel that has not asked again for this long is gone (src/panel.tsx asks every 30 s). */
+export const WATCH_LEASE_MS = 90_000
+
+/** What Watchers uses from its surroundings; tests pass fakes. */
+export interface WatchersDeps extends WatcherDeps {
+  now?: () => number
+}
+
+/**
+ * The compact panels' event watchers, one per source, so one unreachable source never stops the others. They run
+ * only while a panel is there: each one is a viewer with a lease, renewed by asking again and given back when the
+ * panel closes (unwatch). Without a viewer nothing is followed, so the local source is not polled and Orca's
+ * terminals are not listed for it (src/local/terminals.ts).
+ */
+export class Watchers {
   private byId = new Map<string, Watcher>()
-  choice = 'active'
+  private viewers = new Map<string, { run: string; until: number }>()
+  private expiry: ReturnType<typeof setTimeout> | null = null
+  /** Counts the changes of `viewers` and settings: a follow() overtaken by a later one does nothing. */
+  private turn = 0
   private orca: OrcaWorkerApi
   private sources: () => Promise<BoardSource[]>
-  private fetch: typeof fetch
-  constructor(orca: OrcaWorkerApi, sources: () => Promise<BoardSource[]>, fetchFn: typeof fetch) {
+  private deps: WatchersDeps
+  private timers: NonNullable<WatcherDeps['timers']>
+  private now: () => number
+
+  constructor(orca: OrcaWorkerApi, sources: () => Promise<BoardSource[]>, deps: WatchersDeps = {}) {
     this.orca = orca
     this.sources = sources
-    this.fetch = fetchFn
+    this.deps = deps
+    this.timers = deps.timers ?? globalThis
+    this.now = deps.now ?? Date.now
   }
 
-  async watch(choice: string): Promise<void> {
-    this.choice = choice || 'active'
-    const picked = splitRun(this.choice)
-    const sources = (await this.sources()).filter((s) => s.address)
-    const keep = new Set(sources.map((s) => `${s.id}|${s.address}`))
-    for (const [key, w] of this.byId) if (!keep.has(key)) (w.stop(), this.byId.delete(key))
-    for (const source of sources) {
-      const key = `${source.id}|${source.address}`
-      let w = this.byId.get(key)
-      if (!w) this.byId.set(key, (w = new Watcher(this.orca, source, { fetch: this.fetch })))
-      w.watch(picked.source === source.id ? picked.run : 'active')
-    }
+  /** `viewer` follows `run` from now on. False when it was not known: it is new, or its lease had run out. */
+  async watch(viewer: string, run: string): Promise<boolean> {
+    this.expire()
+    const before = this.viewers.get(viewer)
+    this.viewers.set(viewer, { run, until: this.now() + WATCH_LEASE_MS })
+    this.arm()
+    if (before?.run !== run) await this.follow()
+    return !!before
+  }
+
+  unwatch(viewer: string): boolean {
+    const known = this.viewers.delete(viewer)
+    if (known) void this.follow()
+    return known
+  }
+
+  /** The Board sources setting changed: follow the new sources, if anyone is there to see them. */
+  async restart(): Promise<void> {
+    this.expire()
+    await this.follow()
   }
 
   stop(): void {
-    for (const w of this.byId.values()) w.stop()
-    this.byId.clear()
+    this.viewers.clear()
+    void this.follow()
+  }
+
+  private async follow(): Promise<void> {
+    const turn = ++this.turn
+    if (!this.viewers.size) {
+      if (this.expiry) this.timers.clearTimeout(this.expiry)
+      this.expiry = null
+      for (const w of this.byId.values()) w.stop()
+      this.byId.clear()
+      return
+    }
+    const sources = (await this.sources()).filter((s) => s.address)
+    if (turn !== this.turn) return
+    const keep = new Set(sources.map((s) => `${s.id}|${s.address}`))
+    for (const [key, w] of this.byId) if (!keep.has(key)) (w.stop(), this.byId.delete(key))
+    const picked = [...this.viewers.values()].map((v) => splitRun(v.run))
+    for (const source of sources) {
+      const key = `${source.id}|${source.address}`
+      let w = this.byId.get(key)
+      if (!w) this.byId.set(key, (w = new Watcher(this.orca, source, this.deps)))
+      // Panels that show different runs of a source share one stream of all its runs ("active").
+      const runs = new Set(picked.map((p) => (p.source === source.id ? p.run : 'active')))
+      w.watch(runs.size === 1 ? [...runs][0] : 'active')
+    }
+  }
+
+  /** Drops the viewers whose lease ran out; with none left, follow() ends every stream. */
+  private expire(): void {
+    let gone = false
+    for (const [id, v] of this.viewers) if (v.until <= this.now()) gone = this.viewers.delete(id) || gone
+    if (gone) void this.follow()
+  }
+
+  private arm(): void {
+    if (this.expiry) this.timers.clearTimeout(this.expiry)
+    this.expiry = null
+    if (!this.viewers.size) return
+    const next = Math.min(...[...this.viewers.values()].map((v) => v.until))
+    this.expiry = this.timers.setTimeout(() => {
+      this.expiry = null
+      this.expire()
+      this.arm()
+    }, Math.max(0, next - this.now()))
+    ;(this.expiry as { unref?: () => void } | null)?.unref?.()
   }
 }
 
@@ -319,6 +392,7 @@ let relay: Relay | null = null
 let local: LocalReader | null = null
 
 const ID = /^[A-Za-z0-9_.:-]{1,128}$/
+const viewerId = (v: unknown): string => (typeof v === 'string' && ID.test(v) ? v : 'panel')
 
 /**
  * The handles of the same agent in this desktop's own copy of a run (the built-in local source), for a run
@@ -404,14 +478,12 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
   const sources = () => readSources(orca, availability)
   const fetchFn = routingFetch(local)
-  const w = (watchers = new Watchers(orca, sources, fetchFn))
+  const w = (watchers = new Watchers(orca, sources, { fetch: fetchFn }))
   // "Show in Orca" is offered only where this Orca lets the worker focus a terminal (src/jump.ts).
   const jump = canJump(jumpHost(orca))
   orca.panels.handle('board.snapshot', async ({ run }) => ({ ...(await fetchOverview(await sources(), run, fetchFn)), jump }))
-  orca.panels.handle('board.watch', async ({ run }) => {
-    await w.watch(run || 'active')
-    return { watching: w.choice }
-  })
+  orca.panels.handle('board.watch', async ({ viewer, run }) => ({ renewed: await w.watch(viewerId(viewer), run || 'active') }))
+  orca.panels.handle('board.unwatch', ({ viewer }) => ({ known: w.unwatch(viewerId(viewer)) }))
 
   const r = (relay = new Relay({
     fetch: fetchFn,
@@ -432,12 +504,12 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('board.stream.keep', (input) => guarded(() => r.keep(input)))
   orca.panels.handle('board.stream.close', (input) => guarded(() => r.close(input)))
 
-  // A changed "Board sources" setting: re-follow the sources and tell every view to start over.
+  // A changed "Board sources" setting: re-follow the sources for the panels that are open, and tell every view to start over.
   const settings = (orca as unknown as { settings?: { onDidChange?(fn: (e: { key?: string }) => void): unknown } }).settings
   settings?.onDidChange?.((e) => {
     if (e && e.key && e.key !== SOURCES_KEY) return
     r.failAll('the Board sources setting changed')
-    void w.watch(w.choice)
+    void w.restart()
     orca.panels.post('board.sources.changed', {})
   })
 }

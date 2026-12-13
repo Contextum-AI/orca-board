@@ -131,6 +131,65 @@ test('the probe never waits, asks at most every 30 s, and is unknown without the
   assert.equal(stuck.live(), null)
 })
 
+test('a listing that timed out asks for nothing more, holds the next one back, and its late answer is dropped', async () => {
+  const tick = () => new Promise((ok) => setTimeout(ok, 1))
+  for (const fails of [false, true]) {
+    // Two workspace replies that the test holds back longer than the timeout.
+    const calls: string[] = []
+    const held: (() => void)[] = []
+    const h = {
+      has: () => true,
+      call: (name: string) => {
+        calls.push(name)
+        if (name !== 'workspace.list') return Promise.resolve(terms('term_a'))
+        return new Promise((ok, no) => held.push(() => (fails ? no(new Error('invalid_params')) : ok(ws('w1')))))
+      }
+    }
+    let now = 0
+    const probe = new TerminalProbe(h, { now: () => now, timeoutMs: 8 })
+    probe.live()
+    await probe.pending
+    assert.equal(probe.live(), null)
+    for (let i = 0; i < 3; i++) {
+      now += CACHE_MS
+      assert.equal(probe.live(), null)
+      assert.equal(probe.pending, null)
+    }
+    assert.deepEqual(calls, ['workspace.list'], 'no second listing while a call of the first is open')
+    held[0]()
+    await tick()
+    assert.equal(probe.live(), null, 'the late answer is dropped')
+    await probe.pending // the second listing: it times out too
+    held[1]()
+    await tick()
+    assert.equal(probe.live(), null)
+    assert.deepEqual(calls, ['workspace.list', 'workspace.list'], `neither retried nor asked for terminals (reply ${fails ? 'fails' : 'arrives'})`)
+  }
+})
+
+test('a timeout between two terminal lists leaves the rest of the workspaces unasked', async () => {
+  const asked: string[] = []
+  const held: (() => void)[] = []
+  const many = Array.from({ length: 20 }, (_, i) => `w${i}`)
+  const h = {
+    has: () => true,
+    call: (name: string, params: any) => {
+      if (name === 'workspace.list') return Promise.resolve(ws(...many))
+      asked.push(params.workspaceId)
+      return new Promise((ok) => held.push(() => ok(terms('term_a'))))
+    }
+  }
+  const probe = new TerminalProbe(h, { timeoutMs: 8 })
+  probe.live()
+  await probe.pending
+  const open = asked.length
+  assert.ok(open > 0 && open <= 4)
+  held.forEach((go) => go())
+  await new Promise((ok) => setTimeout(ok, 5))
+  assert.equal(asked.length, open)
+  assert.equal(probe.live(), null)
+})
+
 test('the local reader: coordinator_open in every run summary, and a closed coordinator sends a run event', async () => {
   const path = join(tmp, 'orchestration.db')
   const built = spawnSync(process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3'),

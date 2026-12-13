@@ -35,7 +35,8 @@ test('draws each source, the run lineage and messages, marks an unreachable sour
   const host = mockHost({
     requests: {
       'board.snapshot': () => (reads++, overview),
-      'board.watch': ({ run }) => ({ watching: run })
+      'board.watch': () => ({ renewed: true }),
+      'board.unwatch': () => ({ known: true })
     }
   })
   const view = await mount(panel, { host })
@@ -56,11 +57,32 @@ test('shows the address and where to change it when every source is down', async
   const host = mockHost({
     requests: {
       'board.snapshot': () => ({ sources: [{ id: 's1', label: 'This desktop', address: 'http://127.0.0.1:9', snapshot: { ok: false, baseUrl: 'http://127.0.0.1:9', error: 'board server not reachable at http://127.0.0.1:9' } }] }),
-      'board.watch': ({ run }) => ({ watching: run })
+      'board.watch': () => ({ renewed: true }),
+      'board.unwatch': () => ({ known: true })
     }
   })
   const view = await mount(panel, { host })
   assert.ok(view.find({ text: 'Retry' }))
   assert.ok(view.find({ text: 'Change the addresses in Settings → Plugins → Podwatch → Board sources.' }))
   await view.unmount()
+})
+
+test('watches under an id of its own and gives the watch back when it closes', async () => {
+  const asked: [string, string][] = []
+  const host = mockHost({
+    requests: {
+      'board.snapshot': () => overview,
+      'board.watch': ({ viewer }) => (asked.push(['watch', viewer]), { renewed: false }),
+      'board.unwatch': ({ viewer }) => (asked.push(['unwatch', viewer]), { known: true })
+    }
+  })
+  for (let i = 0; i < 2; i++) {
+    const view = await mount(panel, { host })
+    await view.unmount()
+  }
+  await new Promise((ok) => setTimeout(ok, 5))
+  assert.deepEqual(asked.map(([what]) => what), ['watch', 'unwatch', 'watch', 'unwatch'])
+  assert.equal(asked[0][1], asked[1][1])
+  assert.equal(asked[2][1], asked[3][1])
+  assert.notEqual(asked[0][1], asked[2][1])
 })

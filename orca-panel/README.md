@@ -30,14 +30,15 @@ HTTP requests to the board servers; the full list is in [ACCESS.md](ACCESS.md)),
 `workspace:write` for Show in Orca (`src/jump.ts`: `workspace.list`, `terminal.list`, `terminal.focus`,
 `workspace.open`, called when someone clicks the action). `workspace:read` also tells whether a run's coordinator
 terminal is still open (`src/local/terminals.ts`: `workspace.list` and `terminal.list`, at most every 30 s while a view
-reads the local source). Nothing else: reading Orca's own data folder needs no capability of its own.
+that is open reads the local source). Nothing else: reading Orca's own data folder needs no capability of its own.
 
 ## How it is built
 
 - **`src/worker.ts`** answers both kinds of view and reads the Board sources setting. For the compact panel it reads
   `/api/snapshot` of every source on its own, follows each source's `/api/events` and posts `board.changed`, shaping
-  a small snapshot without message bodies. For the full board it hands the requests to `src/relay.ts`. When the
-  setting changes it ends the open streams and posts `board.sources.changed`, and the views start over.
+  a small snapshot without message bodies. It follows the streams only for panels that are open: each has a lease that it
+  renews every 30 s and gives back when it closes (`tests/plugin/watchers.test.ts`). For the full board it hands the
+  requests to `src/relay.ts`. When the setting changes it ends the open streams and posts `board.sources.changed`, and the views start over.
 - **`src/local/`** is the built-in local source: `paths.ts` finds `orchestration.db` (`ORCA_USER_DATA_PATH`, which
   Orca sets for every worker, else the `orca_board/paths.py` order), `data.ts` loads the shared SQL
   and redaction patterns from `shared/` (copies of `orca_board/sql/*.sql` and `orca_board/redact.json`), `board.ts` ports
