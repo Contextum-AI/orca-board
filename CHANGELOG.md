@@ -18,13 +18,17 @@ Podwatch installs from Orca's plugin directory in one click. The board gets a fi
   id, status, spec, result), agents (agent, model, worktree, errors), health flags, gates, messages and started runs.
   Every word must match; a chip stays bright, with a count, when a task folded into it matches. Keys: `d` Show done,
   `f` Fit, `r` Replay and back to live, Escape clears the filter; the hint is next to the field. They do nothing
-  while you type or with Ctrl, Alt or Cmd held.
+  while you type or with Ctrl, Alt or Cmd held, and Escape in another field or list stays that control's own.
 - plugin: the worker follows no redirect from a board server (`redirect: 'error'` on every request and stream), so
   the Board sources address rules hold for every request it makes; the source then says that the address redirects. The
   server's `--source` never followed one; tests now cover every redirect status there too.
 - plugin and server: secrets are masked before a message body is cut to 4000 characters, before a task title is cut to
   a profile pattern, and (server) before a source's error line is cut. The cut could leave the start of a token
-  that no pattern recognised any more. The plugin also masks the error of an event stream that cannot open.
+  that no pattern recognised any more. A body is searched up to 4096 characters past the cut, so a secret that runs
+  on beyond that can still be split (`orca-panel/ACCESS.md`, section 2). The plugin also masks the error of an event
+  stream that cannot open.
+- plugin and server: the error about a refused board address (Board sources, an `.orcaboard` file's `baseUrl`,
+  `--source`) names the rule and the entry and no longer repeats the address, which may hold a password.
 - plugin: `ACCESS.md` is held to SQLite's own account of the columns each query reads, and a database that another
   process really holds locked is tested.
 - plugin, Podwatch (compact): the same rules as the full board. Work left open folds with finished work ("4 done · 2
@@ -33,7 +37,9 @@ Podwatch installs from Orca's plugin directory in one click. The board gets a fi
 - plugin: the built-in local source fills `coordinator_open`, so a run whose coordinator terminal is closed folds
   under Ended as it does with a board server. It asks Orca for its workspaces and their terminals
   (`workspace:read`, which Podwatch already has) at most every 30 s while a view reads this desktop's runs, and
-  keeps only terminal ids.
+  keeps only terminal ids. The worker follows the sources for the compact panel only while one is open: closing the
+  last one stops it, or a 90 s lease when it vanished without saying so. A listing that takes longer than 10 s is
+  given up and asks for nothing more.
 - server: `orca-board --tui` draws the board in the terminal: the run rail in the page's order, a task tree per
   active run (workers with agent, state and run time, retries, unmet dependencies, open gates, health flags),
   finished work folded into "N done" lines (`d` shows it), runs started by runs nested under their worker, the flags

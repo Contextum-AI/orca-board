@@ -92,5 +92,17 @@ class RedactDataTests(unittest.TestCase):
             self.assertEqual(redact.redact(text), c["want"], text)
 
 
+class WordBoundaryTests(unittest.TestCase):
+
+    def test_a_secret_glued_to_a_non_ascii_letter_is_missed_in_python(self):
+        """The known limit of the docstring above, stated in orca-panel/ACCESS.md: for Python such a letter is part
+        of a word, so a pattern that starts at a word boundary does not match. (JavaScript masks these.) When this
+        fails because the text is masked, the limit is gone: update ACCESS.md, configuration.md and security.md."""
+        token = "ghp_" + "a1B2" * 9
+        for before in ("", " ", "(", "\u2026"):
+            self.assertNotIn(token, redact.redact(before + token))
+        for before in ("\u00e9", "\u00df"):
+            self.assertIn(token, redact.redact(before + token))
+
 if __name__ == "__main__":
     unittest.main()

@@ -29,7 +29,7 @@ const byId = (rows) => new Map(rows.map((r) => [r.id, r]));
 const b = { ...board, tasks: byId(board.tasks), dispatches: byId(board.dispatches), gates: byId(board.gates) };
 process.stdout.write(JSON.stringify({
   found: queries.map((q) => [...F.filterMatches(F.filterTerms(q), b, '__coord')].sort()),
-  keys: keys.map(([e, typing]) => F.shortcutOf(e, typing)),
+  keys: keys.map(([e, typing, inFilter]) => F.shortcutOf(e, typing, inFilter)),
 }));
 """
 
@@ -94,6 +94,10 @@ class FilterTests(unittest.TestCase):
         self.check({"codex stalled": ["task_ui"], "claude parser sqlite": ["task_api"], "claude stalled": [],
                     "  claude   ": ["task_api"]})
 
+    def test_a_word_typed_twice_counts_once(self):
+        self.check({"sqlite": ["task_api"], "sqlite sqlite": ["task_api"], "SQLite sqlite claude CLAUDE": ["task_api"],
+                    "sqlite sqlite stalled": []})
+
     def test_a_worker_of_a_task_that_is_not_shown_matches_nothing(self):
         self.check({"ctx_gone": []})
 
@@ -106,7 +110,7 @@ class ShortcutTests(unittest.TestCase):
             ({"key": "/"}, False, "filter"), ({"key": "/", "shiftKey": True}, False, "filter"),
             ({"key": "d"}, False, "done"), ({"key": "f"}, False, "fit"), ({"key": "r"}, False, "replay"),
             ({"key": "D"}, False, "done"),  # Caps Lock
-            ({"key": "Escape"}, False, "escape"), ({"key": "Escape"}, True, "escape"),
+            ({"key": "Escape"}, False, "escape"),
             ({"key": "x"}, False, None), ({"key": "Enter"}, False, None), ({"key": "toString"}, False, None),
             ({"key": "d", "repeat": True}, False, None), ({"key": "D", "shiftKey": True}, False, None),
             ({"key": "d", "isComposing": True}, False, None), ({"key": "d", "defaultPrevented": True}, False, None),
@@ -115,6 +119,16 @@ class ShortcutTests(unittest.TestCase):
         cases += [({"key": k, mod: True}, False, None) for k in "/dfr" for mod in ("ctrlKey", "metaKey", "altKey")]
         got = node(keys=[[e, typing] for e, typing, _ in cases])["keys"]
         self.assertEqual(got, [want for _, _, want in cases])
+
+    def test_escape_in_a_field_is_the_boards_only_in_the_filter(self):
+        esc = {"key": "Escape"}
+        got = node(keys=[[esc, False, False], [esc, True, True], [esc, True, False], [{"key": "d"}, True, True]])["keys"]
+        self.assertEqual(got, ["escape", "escape", None, None])
+
+    def test_the_page_tells_the_filter_from_other_fields(self):
+        with open(PAGE, encoding="utf-8") as fh:
+            html = fh.read()
+        self.assertIn("shortcutOf(e, isTyping(e.target), e.target === field)", html)
 
 
 class PageTests(unittest.TestCase):

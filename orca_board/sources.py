@@ -99,28 +99,31 @@ def parse_label(value, what="label"):
     """A source label: 1-40 letters, digits, spaces, '_', '.' or '-'. Raises ValueError."""
     label = " ".join(str(value or "").split())
     if not re.fullmatch(LABEL, label):
-        raise ValueError("bad %s %r: use 1-40 letters, digits, spaces, '_', '.' or '-'" % (what, label[:60]))
+        raise ValueError("bad %s: use 1-40 letters, digits, spaces, '_', '.' or '-'" % what)
     return label
 
 
 def parse_sources(values, local_label=DEFAULT_LABEL, own_port=None):
     """Validate --source / ORCA_BOARD_SOURCES entries, each 'LABEL=URL' (an entry may hold several,
-    separated by commas or new lines). Returns [(label, origin)]. Raises ValueError with the reason."""
+    separated by commas or new lines). Returns [(label, origin)]. Raises ValueError with the reason, which
+    names the entry by its number or label and never repeats what was given: an address may hold a password,
+    and one given without a label, or with a '=' in it, lands in the other parts of the entry."""
     out = []
     seen = {local_label.lower()}
+    n = 0
     for raw in values:
         for item in re.split(r"[,\r\n]", str(raw or "")):
             item = item.strip()
             if not item:
                 continue
+            n += 1
             label, eq, url = item.partition("=")
             if not eq or not label.strip():
-                raise ValueError("bad source %r: give LABEL=URL, for example Remote=https://board.example.ts.net"
-                                 % item[:80])
-            label = parse_label(label, "source label")
+                raise ValueError("source %d: give LABEL=URL, for example Remote=https://board.example.ts.net" % n)
+            label = parse_label(label, "source label (source %d)" % n)
             origin = board_origin(url)
             if not origin:
-                raise ValueError("source %s: address not allowed: %r; %s" % (label, url.strip()[:80], ADDRESS_RULE))
+                raise ValueError("source %s: address not allowed; %s" % (label, ADDRESS_RULE))
             if label.lower() in seen:
                 raise ValueError("source label %r is used twice (the board's own database is %r; "
                                  "change it with --label)" % (label, local_label))
