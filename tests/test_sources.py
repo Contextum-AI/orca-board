@@ -402,6 +402,36 @@ class DownSourceTests(unittest.TestCase):
         finally:
             board.stop()
 
+    def test_redirects_are_never_followed(self):
+        """Every redirect status, for a GET and for the event stream: refused, and its target is never asked."""
+        target, fake = FakeBoard(), FakeBoard()
+        for status in (301, 302, 303, 307, 308):
+            def answer(h, status=status):
+                h.send_response(status)
+                h.send_header("Location", target.origin + h.path)
+                h.send_header("Content-Length", "0")
+                h.end_headers()
+            board = Board(DB, [("Odd", fake.origin)])
+            try:
+                with mock.patch.object(fake.httpd.RequestHandlerClass, "do_GET", answer):
+                    for path in ("/api/snapshot?source=Odd", "/api/events?source=Odd"):
+                        board.sources.remotes[0].last_fail = float("-inf")  # no fail-fast answer
+                        code, body = get(board.port, path)
+                        self.assertEqual(code, 502, (status, path))
+                        self.assertIn("redirect (%d), which is not followed" % status, body["error"])
+            finally:
+                board.stop()
+        self.assertEqual(target.requests, [])
+        target.stop()
+        fake.stop()
+
+    def test_error_lines_are_masked_before_the_cut(self):
+        token = "ghp_" + "a1B2" * 9
+        for pad in range(100, 160):
+            line = sources.short_error(OSError("e" * pad + " " + token + " end"))
+            self.assertLessEqual(len(line), 160)
+            self.assertNotIn("ghp_", line, pad)
+
     def test_not_a_board(self):
         fake = FakeBoard()
         fake.snapshot = None

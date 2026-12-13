@@ -617,7 +617,7 @@ class Handler(BaseHTTPRequestHandler):
         return max(lo, min(hi, n))
 
     def _conn(self):
-        return _Closing(board_sql.connect(self.server.db_path))
+        return _Closing(board_sql.connect(self.server.db_path, self.server.redact))
 
     def _profiles(self, q):
         srv = self.server
@@ -810,7 +810,7 @@ class Handler(BaseHTTPRequestHandler):
             conn = None
             feed = self.server.demo.feed(run_param, since)  # raises UnknownRun before any header
         else:
-            conn = board_sql.connect(self.server.db_path)  # this client's own connection
+            conn = board_sql.connect(self.server.db_path, self.server.redact)  # this client's own connection
         try:
             if conn is not None:
                 run_id = None if run_param == "all" else resolve_run(conn, run_param)
@@ -985,14 +985,14 @@ def not_found_message(path, searched=None):
     return msg
 
 
-def open_checked(path, searched=None):
+def open_checked(path, searched=None, redacted=True):
     """Open the database read-only and warn about missing columns. Returns (conn, None) or
     (None, exit_status) after printing one clear line (plus the searched places, if any)."""
     if not os.path.exists(path):
         sys.stderr.write(not_found_message(path, searched))
         return None, 1
     try:
-        conn = board_sql.connect(path)
+        conn = board_sql.connect(path, redacted)
         missing = board_sql.missing_columns(conn)
     except sqlite3.Error as exc:  # QA F5: one clear line instead of a traceback
         sys.stderr.write("orca-board: cannot read database %s: %s\n" % (path, exc))
@@ -1254,7 +1254,7 @@ def main(argv=None):
         sys.stdout.write(text)
         return 0
 
-    conn, status = open_checked(path, None if explicit else paths.candidates())
+    conn, status = open_checked(path, None if explicit else paths.candidates(), not args.no_redact)
     if conn is None:
         return status
     try:

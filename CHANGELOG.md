@@ -7,6 +7,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.8] - 2026-12-13
+
+Podwatch installs from Orca's plugin directory in one click. The board gets a filter and keys, and a terminal view; work nobody is on any more folds away, in the compact panel too. Redirects are never followed, and secrets are masked before text is cut. No new access is asked for.
+
+- docs: install Podwatch from its page in Orca's plugin directory, <https://orca.dev/plugins/Contextum-AI/orca-board>
+  (**Open in Orca**), from **Settings → Plugins** or with `orca plugin install contextum-ai.board-panel`. This
+  repository's Git URL as a catalog is the fallback.
+- board: a filter field at the lower left of the tree (`/`) dims everything that does not match, over tasks (title,
+  id, status, spec, result), agents (agent, model, worktree, errors), health flags, gates, messages and started runs.
+  Every word must match; a chip stays bright, with a count, when a task folded into it matches. Keys: `d` Show done,
+  `f` Fit, `r` Replay and back to live, Escape clears the filter; the hint is next to the field. They do nothing
+  while you type or with Ctrl, Alt or Cmd held.
+- plugin: the worker follows no redirect from a board server (`redirect: 'error'` on every request and stream), so
+  the Board sources address rules hold for every request it makes; the source then says that the address redirects. The
+  server's `--source` never followed one; tests now cover every redirect status there too.
+- plugin and server: secrets are masked before a message body is cut to 4000 characters, before a task title is cut to
+  a profile pattern, and (server) before a source's error line is cut. The cut could leave the start of a token
+  that no pattern recognised any more. The plugin also masks the error of an event stream that cannot open.
+- plugin: `ACCESS.md` is held to SQLite's own account of the columns each query reads, and a database that another
+  process really holds locked is tested.
+- plugin, Podwatch (compact): the same rules as the full board. Work left open folds with finished work ("4 done · 2
+  left open"), the badge counts only failed and blocked tasks that still need someone (`open_issues`), the run picker
+  lists runs by state in the run rail's order, and workers show their model and run time.
+- plugin: the built-in local source fills `coordinator_open`, so a run whose coordinator terminal is closed folds
+  under Ended as it does with a board server. It asks Orca for its workspaces and their terminals
+  (`workspace:read`, which Podwatch already has) at most every 30 s while a view reads this desktop's runs, and
+  keeps only terminal ids.
 - server: `orca-board --tui` draws the board in the terminal: the run rail in the page's order, a task tree per
   active run (workers with agent, state and run time, retries, unmet dependencies, open gates, health flags),
   finished work folded into "N done" lines (`d` shows it), runs started by runs nested under their worker, the flags
@@ -372,7 +399,8 @@ First public release.
 - Hardened systemd user unit.
 - Documentation, licence (MIT) and community files.
 
-[Unreleased]: https://github.com/Contextum-AI/orca-board/compare/v0.4.7...HEAD
+[Unreleased]: https://github.com/Contextum-AI/orca-board/compare/v0.4.8...HEAD
+[0.4.8]: https://github.com/Contextum-AI/orca-board/compare/v0.4.7...v0.4.8
 [0.4.7]: https://github.com/Contextum-AI/orca-board/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/Contextum-AI/orca-board/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/Contextum-AI/orca-board/compare/v0.4.4...v0.4.5

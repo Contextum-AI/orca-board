@@ -24,6 +24,8 @@ from importlib.resources import files
 from pathlib import Path, PurePath
 from urllib.parse import quote
 
+from . import redact
+
 BODY_CAP = 4000
 ACTIVE_STATES = ("starting", "ready", "stopping")
 
@@ -101,13 +103,24 @@ def sqlite_uri(path):
     return "file://" + quote(posix, safe="/:") + "?mode=ro"
 
 
-def connect(path):
-    """Open `path` read-only. Every caller (request, SSE client) gets its own connection."""
-    conn = sqlite3.connect(sqlite_uri(path), uri=True, timeout=5, check_same_thread=False)
+class Connection(sqlite3.Connection):
+    """A connection that knows whether text is masked before it is cut (`redacted`)."""
+    redacted = True
+
+
+def connect(path, redacted=True):
+    """Open `path` read-only. Every caller (request, SSE client) gets its own connection.
+
+    Message bodies and title patterns are cut to a length here, so their secrets are masked here too, before
+    the cut; `redacted=False` (--no-redact) leaves them as they are. All other text is masked by the caller."""
+    conn = sqlite3.connect(sqlite_uri(path), uri=True, timeout=5, check_same_thread=False, factory=Connection)
+    conn.redacted = redacted
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA query_only=ON")
     # A pure function the profile queries group by; it reads and writes nothing.
-    conn.create_function("title_pattern", 1, title_pattern, deterministic=True)
+    # The titles the page compares the patterns with are masked, so the patterns are made from masked titles.
+    conn.create_function("title_pattern", 1, (lambda t: title_pattern(redact.redact(t))) if redacted
+                         else title_pattern, deterministic=True)
     return conn
 
 
@@ -399,9 +412,12 @@ class Resolver:
 
 # --------------------------------------------------------------------------------------------- messages
 
-def _message(row, resolver):
+def _message(row, resolver, redacted=True):
     body = row["body"] or ""
-    cut = len(body) > BODY_CAP
+    if redacted:
+        body, cut = redact.redact_then_cap(body, BODY_CAP)
+    else:
+        body, cut = body[:BODY_CAP], len(body) > BODY_CAP
     return {
         "id": row["id"],
         "run_id": row["run_id"],
@@ -416,7 +432,7 @@ def _message(row, resolver):
         "task_id": row["prov_task_id"],
         "thread_id": row["thread_id"],
         "subject": row["subject"],
-        "body": body[:BODY_CAP],
+        "body": body,
         "body_truncated": cut,
         "created_at": row["created_at"],
     }
@@ -437,7 +453,8 @@ def messages(conn, run_id=None, after_seq=None, last_n=None, resolver=None):
         args.append(int(last_n))
     else:
         sql += " ORDER BY m.sequence"
-    return [_message(r, resolver) for r in conn.execute(sql, args)]
+    redacted = getattr(conn, "redacted", True)
+    return [_message(r, resolver, redacted) for r in conn.execute(sql, args)]
 
 
 # --------------------------------------------------------------------------------------------- cursor

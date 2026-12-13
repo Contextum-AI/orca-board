@@ -149,8 +149,20 @@ header {
 #board:active { cursor: grabbing; }
 .tools { position: absolute; top: 10px; left: 10px; display: flex; gap: 6px; }
 .tools.corner { top: auto; left: auto; right: 10px; bottom: 10px; }
+#lower { position: absolute; left: 10px; bottom: 10px; max-width: calc(100% - 130px);  /* room for Show done */
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px; pointer-events: none; }
+#filterbar { pointer-events: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; padding: 4px 8px 4px 5px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent); border: 1px solid var(--border); border-radius: 8px;
+  font-size: 11px; color: var(--muted); }
+#filter { width: 150px; min-width: 0; padding: 2px 7px; font-size: 12px; color: var(--text); background: var(--bg);
+  border: 1px solid var(--border); border-radius: 6px; }
+#filterCount { font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; }
+#filterCount:empty { display: none; }
+#filterbar .keys { white-space: nowrap; }
+#filterbar kbd { font: 10.5px/1 var(--mono); padding: 1px 4px; border: 1px solid var(--border); border-radius: 4px; background: var(--surface2); color: var(--text); }
+#filterbar kbd:not(:first-child) { margin-left: 5px; }
 #legend {
-  position: absolute; left: 10px; bottom: 10px; display: flex; flex-wrap: wrap; gap: 4px 10px; max-width: calc(100% - 130px);  /* room for Show done */
+  display: flex; flex-wrap: wrap; gap: 4px 10px;
   background: color-mix(in srgb, var(--surface) 88%, transparent); border: 1px solid var(--border); border-radius: 8px;
   padding: 5px 9px; font-size: 11px; color: var(--muted); pointer-events: none;
 }
@@ -406,10 +418,18 @@ footer { border-top: 1px solid var(--border); background: var(--surface); displa
       </defs>
       <g id="viewport"><g id="links"></g><g id="deps"></g><g id="nodes"></g><g id="particles"></g></g>
     </svg>
-    <div class="tools"><button id="fitBtn" title="Fit the tree to the view">Fit</button></div>
-    <div class="tools corner"><button id="doneBtn" aria-pressed="false" title="Show finished and left-open tasks at full strength instead of folding them into chips">Show done</button></div>
+    <div class="tools"><button id="fitBtn" title="Fit the tree to the view (f)" aria-keyshortcuts="f">Fit</button></div>
+    <div class="tools corner"><button id="doneBtn" aria-pressed="false" aria-keyshortcuts="d" title="Show finished and left-open tasks at full strength instead of folding them into chips">Show done</button></div>
     <div id="stats" hidden role="group" aria-label="Run statistics"></div>
-    <div id="legend" aria-hidden="true"></div>
+    <div id="lower">
+      <div id="filterbar">
+        <input id="filter" type="search" placeholder="Filter" aria-label="Filter the tree: tasks, agents, flags, messages"
+          aria-keyshortcuts="/" autocomplete="off" spellcheck="false" title="Dims what does not match: tasks, agents, health flags, messages (/)">
+        <span id="filterCount" role="status"></span>
+        <span class="keys" aria-hidden="true"><kbd>/</kbd> filter <kbd>d</kbd> done <kbd>f</kbd> fit <kbd>r</kbd> replay <kbd>Esc</kbd> clear</span>
+      </div>
+      <div id="legend" aria-hidden="true"></div>
+    </div>
     <div id="empty">Loading…</div>
     <aside id="panel" hidden aria-label="Details"></aside>
     <div id="toast" role="status" aria-live="polite" hidden></div>
@@ -417,7 +437,7 @@ footer { border-top: 1px solid var(--border); background: var(--surface); displa
 </div>
 <footer>
   <div id="replaybar">
-    <button id="replayBtn" title="Replay this run from /api/history">Replay</button>
+    <button id="replayBtn" title="Replay this run from /api/history (r)" aria-keyshortcuts="r">Replay</button>
     <button id="playBtn" disabled>Play</button>
     <select id="speed" title="Replay speed" disabled>
       <option value="1">1×</option><option value="10">10×</option><option value="60" selected>60×</option>
@@ -855,6 +875,62 @@ function sortRuns(runs, now, sup) {
       || (String(b.r.id) > String(a.r.id) ? 1 : String(b.r.id) < String(a.r.id) ? -1 : 0));
 }
 // board-logic:end
+
+// board-filter:begin
+// The filter field and the single-key shortcuts: plain functions, no DOM (tests/test_page_filter.py loads this
+// block on its own). The filter only dims what does not match; it never hides or folds anything.
+const filterTerms = (q) => String(q == null ? '' : q).toLowerCase().split(/\s+/).filter(Boolean);
+// The lower-cased text of a row, kept as long as the row is (rows are replaced when they change, not edited).
+const filterText = new WeakMap();
+function textOf(row, fields) {
+  let text = filterText.get(row);
+  if (text == null) {
+    text = fields.map((f) => row[f]).filter((v) => v != null && v !== '').map(String).join('\n').toLowerCase();
+    filterText.set(row, text);
+  }
+  return text;
+}
+const TASK_TEXT = ['title', 'display_name', 'id', 'status', 'spec', 'result'];
+const WORKER_TEXT = ['agent', 'model', 'worktree_id', 'id', 'state', 'stage', 'presence', 'last_error'];
+const GATE_TEXT = ['question', 'resolution', 'status', 'id'];
+const MESSAGE_TEXT = ['subject', 'body', 'type'];
+const RUN_TEXT = ['objective', 'raw_id', 'id'];
+// The ids that match: task ids, `coord` for the coordinator and SUBRUN + id for a started run. A task is found by
+// its own text, its workers, its gates, its health flags and its messages; every term must be in one of them.
+// Messages and gates that belong to no task count for the coordinator.
+function filterMatches(terms, b, coord) {
+  const found = new Map();  // id -> the terms found so far
+  const look = (id, text) => {
+    let have = found.get(id);
+    if (!have) found.set(id, have = new Set());
+    if (have.size < terms.length) for (const term of terms) if (!have.has(term) && text.includes(term)) have.add(term);
+  };
+  const at = (taskId) => (taskId && b.tasks.has(taskId) ? taskId : coord);
+  for (const t of b.tasks.values()) look(t.id, textOf(t, TASK_TEXT));
+  for (const d of b.dispatches.values()) if (b.tasks.has(d.task_id)) look(d.task_id, textOf(d, WORKER_TEXT));
+  for (const g of b.gates.values()) look(at(g.task_id), textOf(g, GATE_TEXT));
+  for (const f of b.flags) look(at(f.target), (f.label + '\n' + f.kind + '\n' + f.reason).toLowerCase());
+  for (const m of b.messages) {
+    // The tasks whose side panel lists the message: its own, and its sender's and receiver's.
+    const ids = new Set([m.task_id].concat([m.dispatch_id, m.from && m.from.kind === 'dispatch' && m.from.id, m.to && m.to.kind === 'dispatch' && m.to.id]
+      .map((id) => id && b.dispatches.has(id) && b.dispatches.get(id).task_id)).filter((id) => id && b.tasks.has(id)));
+    for (const id of ids.size ? ids : [coord]) look(id, textOf(m, MESSAGE_TEXT));
+  }
+  look(coord, 'coordinator');
+  if (b.run) look(coord, textOf(b.run, RUN_TEXT));
+  for (const r of b.subruns || []) look('subrun:' + r.id, textOf(r, RUN_TEXT));
+  return new Set([...found].filter(([, have]) => have.size === terms.length).map(([id]) => id));
+}
+// What a key press asks for: 'filter', 'done', 'fit', 'replay', 'escape' or null. `typing`: the key goes into a
+// field. With Ctrl, Alt or Cmd it belongs to the browser or Orca. '/' needs Shift on some keyboards.
+function shortcutOf(e, typing) {
+  if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return null;
+  if (e.key === 'Escape') return 'escape';
+  if (typing || e.repeat) return null;
+  if (e.key === '/') return 'filter';
+  return e.shiftKey ? null : { d: 'done', f: 'fit', r: 'replay' }[String(e.key).toLowerCase()] || null;
+}
+// board-filter:end
 
 // ------------------------------------------------------------ transport
 // orca-adapter:begin
@@ -1392,7 +1468,7 @@ const S = {
   messages: [], msgIds: new Set(), lastSeq: null, cursor: null,
   selected: params.get('select') || null, mode: 'live', layout: null, fittedRun: null,
   stats: null, statsAt: 0,
-  showDone: readShowDone(), expanded: new Set(), skew: 0,
+  showDone: readShowDone(), expanded: new Set(), skew: 0, filter: [],
   profiles: null, profilesFor: null, profilesError: null, profileWindow: null, healthSig: '',
 };
 const MAX_MESSAGES = 4000, MAX_TICKER = 120;
@@ -1651,7 +1727,7 @@ function railRun(r, curId, st) {
 // ------------------------------------------------------------ layout
 // Left to right: depth runs along x (columns), siblings stack along y (rows).
 const TW = 198, TH = 68, CW = 260, CH = 68, GAP_COL = 84, GAP_ROW = 18, CHIP_H = 34;
-const DIM_OPACITY = 0.45;
+const DIM_OPACITY = 0.45, FILTER_OPACITY = 0.15;
 // The clock for live run times: the server's time when live (snapshot generated_at corrects this
 // machine's clock), the scrubber position in replay.
 // A chip's words: "4 done", "4 done · 2 left open" or "2 left open".
@@ -1852,16 +1928,18 @@ function render(animate) {
   const gone = (x) => dur ? x.style('pointer-events', 'none').transition().duration(dur * 0.7).style('opacity', 0).remove() : x.remove();
   $('#empty').textContent = S.run ? '' : S.runs && S.runs.size ? 'No run to show.' : 'No runs yet. They appear here as soon as an orchestration runs in Orca.';
   renderShowDone(L);
+  const match = filterBoard(L);
+  const off = (d) => !!match && !match.has(d.id);
 
   const lk = d3.select('#links').selectAll('path').data(L.links, (d) => d.id)
     .join((en) => en.append('path').attr('d', linkPath).style('opacity', dur ? 0 : null), back, gone);
   lk.attr('class', (d) => 'link' + (d.spawn ? ' spawn' : '') + (d.run ? ' run' : '') + (d.source.id === COORD ? ' root' : ''));
-  T(lk).attr('d', linkPath).style('opacity', (d) => d.faint ? 0.25 : 1);
+  T(lk).attr('d', linkPath).style('opacity', (d) => off(d.source) || off(d.target) ? 0.12 : d.faint && !match ? 0.25 : 1);
 
   const dp = d3.select('#deps').selectAll('path').data(L.deps, (d) => d.id)
     .join((en) => en.append('path').attr('d', depPath).attr('marker-end', 'url(#arrow)').style('opacity', dur ? 0 : null), back, gone);
   dp.attr('class', (d) => 'dep' + (d.met ? ' met' : ''));
-  T(dp).attr('d', depPath).style('opacity', (d) => d.faint ? 0.15 : d.met ? 0.45 : 0.85);
+  T(dp).attr('d', depPath).style('opacity', (d) => off(d.source) || off(d.target) ? 0.1 : d.faint && !match ? 0.15 : d.met ? 0.45 : 0.85);
 
   const sel = d3.select('#nodes').selectAll('g.node').data(L.nodes, (d) => d.id);
   back(sel);
@@ -1913,6 +1991,7 @@ function render(animate) {
     if (d.dim) c.push('dim');
     if (d.flags.length) c.push('flagged');
     if (d.kind === 'chip' && d.chip.expanded) c.push('open');
+    if (off(d)) c.push('off');
     if (d.id === S.selected) c.push('selected');
     return c.join(' ');
   }).attr('aria-label', (d) => d.kind === 'coord' ? 'Coordinator'
@@ -1921,7 +2000,7 @@ function render(animate) {
     : d.kind === 'chip' ? chipTitle(d.chip) + ', ' + (d.chip.expanded ? 'shown; activate to fold them' : 'folded; activate to show them')
     : 'Task ' + taskTitle(d.task) + ', ' + d.task.status + (d.flags.length ? ', health: ' + d.flags.map((f) => f.label).join(', ') : ''))
     .attr('aria-expanded', (d) => d.kind === 'chip' ? String(d.chip.expanded) : null);
-  T(all).attr('transform', (d) => `translate(${d.x - d.w / 2},${d.y})`).style('opacity', (d) => d.dim ? DIM_OPACITY : 1);
+  T(all).attr('transform', (d) => `translate(${d.x - d.w / 2},${d.y})`).style('opacity', (d) => off(d) ? FILTER_OPACITY : d.dim && !match ? DIM_OPACITY : 1);
   const now = boardNow();
 
   all.each(function (d) {
@@ -1954,7 +2033,8 @@ function render(animate) {
         + '\nworker ' + d.from.dispatch_id + (d.from.task_id ? ' · task ' + d.from.task_id : '') + (r ? '\n\nClick to open that run' : '');
     } else if (d.kind === 'chip') {
       const n = d.chip.members.length;
-      title = (d.chip.expanded ? '▾ ' : '▸ ') + chipTitle(d.chip);
+      title = (d.chip.expanded ? '▾ ' : '▸ ') + chipTitle(d.chip)
+        + (match && match.has(d.id) ? ' · ' + d.chip.members.filter((id) => match.has(id)).length + ' match' : '');
       meta = '';
       badge = null;
       tip = (d.chip.left ? (n - d.chip.left) + ' finished, ' + d.chip.left + ' left open (redone later, or untouched for '
@@ -3089,19 +3169,61 @@ $('#doneBtn').addEventListener('click', () => {
   writeShowDone(S.showDone);
   render(true);
 });
+// The nodes the filter keeps bright (null: no filter), and the "3 of 23" beside the field. A chip matches when a
+// task folded into it does.
+function filterBoard(L) {
+  const count = $('#filterCount');
+  if (!S.filter.length) { count.textContent = ''; return null; }
+  const match = filterMatches(S.filter, { tasks: S.tasks, dispatches: S.dispatches, gates: S.gates, messages: S.messages,
+    flags: L.flags, run: S.run, subruns: L.nodes.filter((n) => n.run).map((n) => n.run) }, COORD);
+  count.textContent = [...S.tasks.keys()].filter((id) => match.has(id)).length + ' of ' + S.tasks.size;
+  for (const n of L.nodes) {
+    if (n.kind === 'chip' && n.chip.members.some((id) => match.has(id))) match.add(n.id);
+    if (n.kind === 'parentrun' && n.run && match.has(SUBRUN + n.run.id)) match.add(n.id);
+  }
+  return match;
+}
+function setFilter(text) {
+  const field = $('#filter');
+  if (field.value !== text) field.value = text;
+  S.filter = filterTerms(text);
+  render(false);
+}
 function renderShowDone(L) {
   const b = $('#doneBtn');
   b.classList.toggle('on', S.showDone);
   b.setAttribute('aria-pressed', String(S.showDone));
   const folded = L.plan.memberOf.size;
-  b.title = S.showDone ? 'Fold finished tasks into chips again' : 'Show finished tasks at full strength'
-    + (folded ? ' (' + folded + ' folded now)' : '');
+  b.title = (S.showDone ? 'Fold finished tasks into chips again' : 'Show finished tasks at full strength'
+    + (folded ? ' (' + folded + ' folded now)' : '')) + ' (d)';
 }
 $('#replayBtn').addEventListener('click', startReplay);
 $('#liveBtn').addEventListener('click', goLive);
 $('#playBtn').addEventListener('click', () => (R.playing ? pause() : play()));
 $('#scrub').addEventListener('input', (e) => { pause(); seek(Number(e.target.value)); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.selected) closePanel(); });
+$('#filter').addEventListener('input', (e) => setFilter(e.target.value));
+// Letters typed into a field or a list are text; the replay slider takes no letters.
+const isTyping = (n) => !!n && (n.isContentEditable || /^(TEXTAREA|SELECT)$/.test(n.tagName) || (n.tagName === 'INPUT' && n.type !== 'range'));
+document.addEventListener('keydown', (e) => {
+  const field = $('#filter'), what = shortcutOf(e, isTyping(e.target));
+  if (what === 'escape') {
+    // In the field, Escape clears it and gives the keys back to the board. Elsewhere the side panel goes first.
+    if (e.target === field) { setFilter(''); field.blur(); }
+    else if (S.selected) closePanel();
+    else if (S.filter.length) setFilter('');
+    return;
+  }
+  if (!what) return;
+  e.preventDefault();
+  if (what === 'filter') {
+    // In a narrow sidebar the side panel covers the whole tree, the field included.
+    if (S.selected && $('#panel').offsetWidth >= $('#stage').clientWidth) closePanel();
+    field.focus(); field.select();
+  } else if (what === 'done') $('#doneBtn').click();
+  else if (what === 'fit') fit(true);
+  else if (S.mode === 'replay') goLive();
+  else startReplay();
+});
 window.addEventListener('resize', () => { clearTimeout(window.__fitT); window.__fitT = setTimeout(() => fit(false), 150); });
 
 buildLegend();
