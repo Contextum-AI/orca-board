@@ -9,6 +9,7 @@ import http.client
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import threading
@@ -191,6 +192,25 @@ class ParseTests(unittest.TestCase):
         with self.assertRaises(ValueError) as ctx:
             sources.parse_sources(["Me=http://127.0.0.1:8530"], own_port=8530)
         self.assertIn("this board itself", str(ctx.exception))
+
+    def test_refusals_never_repeat_the_address(self):
+        """It may hold a password or a token; a part of it, too, wherever the entry splits at a '='."""
+        secret = "hunter2" * 2
+        for url in ("https://ada:%s@board.example.com" % secret, "https://board.example.com/?token=%s" % secret,
+                    "https://%s.example.com/path" % secret, "http://10.0.0.5/%s" % secret, secret):
+            for entry in (url, "Remote=" + url, "=" + url):
+                with self.assertRaises(ValueError) as ctx:
+                    sources.parse_sources([entry])
+                self.assertNotIn("hunter", str(ctx.exception), entry)
+                self.assertNotIn("ada", str(ctx.exception), entry)
+        with self.assertRaises(ValueError) as ctx:
+            sources.parse_sources(["A=https://a.example, https://ada:%s@b.example/?x=y" % secret])
+        self.assertRegex(str(ctx.exception), r"^bad source label \(source 2\): use ")
+        out = subprocess.run([sys.executable, "-m", "orca_board", "--source", "Remote=https://ada:%s@b.example" % secret],
+                             cwd=ROOT, capture_output=True, text=True, timeout=30)
+        self.assertEqual(out.returncode, 2)
+        self.assertIn("source Remote: address not allowed; ", out.stderr)
+        self.assertNotIn("hunter", out.stderr + out.stdout)
 
     def test_labels(self):
         self.assertEqual(sources.parse_label("  Build   server "), "Build server")

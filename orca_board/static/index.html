@@ -879,7 +879,8 @@ function sortRuns(runs, now, sup) {
 // board-filter:begin
 // The filter field and the single-key shortcuts: plain functions, no DOM (tests/test_page_filter.py loads this
 // block on its own). The filter only dims what does not match; it never hides or folds anything.
-const filterTerms = (q) => String(q == null ? '' : q).toLowerCase().split(/\s+/).filter(Boolean);
+// The different words typed, lower case: a word typed twice counts once.
+const filterTerms = (q) => [...new Set(String(q == null ? '' : q).toLowerCase().split(/\s+/).filter(Boolean))];
 // The lower-cased text of a row, kept as long as the row is (rows are replaced when they change, not edited).
 const filterText = new WeakMap();
 function textOf(row, fields) {
@@ -922,10 +923,11 @@ function filterMatches(terms, b, coord) {
   return new Set([...found].filter(([, have]) => have.size === terms.length).map(([id]) => id));
 }
 // What a key press asks for: 'filter', 'done', 'fit', 'replay', 'escape' or null. `typing`: the key goes into a
-// field. With Ctrl, Alt or Cmd it belongs to the browser or Orca. '/' needs Shift on some keyboards.
-function shortcutOf(e, typing) {
+// field, `inFilter`: that field is the filter. Escape in any other field or list is that control's own (it closes a
+// list). With Ctrl, Alt or Cmd a key belongs to the browser or Orca. '/' needs Shift on some keyboards.
+function shortcutOf(e, typing, inFilter) {
   if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return null;
-  if (e.key === 'Escape') return 'escape';
+  if (e.key === 'Escape') return typing && !inFilter ? null : 'escape';
   if (typing || e.repeat) return null;
   if (e.key === '/') return 'filter';
   return e.shiftKey ? null : { d: 'done', f: 'fit', r: 'replay' }[String(e.key).toLowerCase()] || null;
@@ -3205,7 +3207,7 @@ $('#filter').addEventListener('input', (e) => setFilter(e.target.value));
 // Letters typed into a field or a list are text; the replay slider takes no letters.
 const isTyping = (n) => !!n && (n.isContentEditable || /^(TEXTAREA|SELECT)$/.test(n.tagName) || (n.tagName === 'INPUT' && n.type !== 'range'));
 document.addEventListener('keydown', (e) => {
-  const field = $('#filter'), what = shortcutOf(e, isTyping(e.target));
+  const field = $('#filter'), what = shortcutOf(e, isTyping(e.target), e.target === field);
   if (what === 'escape') {
     // In the field, Escape clears it and gives the keys back to the board. Elsewhere the side panel goes first.
     if (e.target === field) { setFilter(''); field.blur(); }
