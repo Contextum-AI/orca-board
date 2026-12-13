@@ -9,12 +9,13 @@
 //
 // `false` folds a run into Ended, so it is said only when every listing answered in full. The reader is
 // synchronous: it takes the last answer, and asking for it starts a refresh in the background when that answer is
-// older than CACHE_MS. Nothing is asked while no view reads the local source. Only terminal ids are kept;
+// older than CACHE_MS. Nothing is asked while no view reads the local source (a closed compact panel gives up its
+// watch, worker.ts Watchers; a closed board its stream, relay.ts). Only terminal ids are kept;
 // titles, paths and names in Orca's answers are dropped.
 import { uuidOf, type JumpHost } from '../jump.ts'
 
 export const CACHE_MS = 30_000
-/** A refresh that takes longer than this counts as failed. */
+/** A refresh that takes longer than this counts as failed, and makes no further host call. */
 export const PROBE_TIMEOUT_MS = 10_000
 /** Workspaces asked per refresh; with more, the listing counts as incomplete. */
 export const MAX_WORKSPACES = 200
@@ -41,10 +42,18 @@ export function coordinatorOpen(run: Json, live: LiveTerminals | null): boolean 
   return live.complete ? false : null
 }
 
-/** Lists this Orca's terminals once. Throws when the workspaces cannot be listed. */
-export async function listTerminals(host: JumpHost): Promise<LiveTerminals> {
+/**
+ * Lists this Orca's terminals once. Throws when the workspaces cannot be listed. Once `scan.expired` is set
+ * (nobody waits for the answer any more) it makes no further host call, and throws when the open ones have settled.
+ */
+export async function listTerminals(host: JumpHost, scan: { expired: boolean } = { expired: false }): Promise<LiveTerminals> {
+  const late = () => new Error('the listing took too long')
   // includeStatus counts each workspace's live terminals, so empty ones are not asked; host API 1.3 to 1.6 lacks it.
-  const listed = await host.call('workspace.list', { includeStatus: true }).catch(() => host.call('workspace.list', {}))
+  const listed = await host.call('workspace.list', { includeStatus: true }).catch(() => {
+    if (scan.expired) throw late()
+    return host.call('workspace.list', {})
+  })
+  if (scan.expired) throw late()
   if (!Array.isArray(listed?.workspaces)) throw new Error('no workspace list')
   const all = (listed.workspaces as Json[]).filter((w) => w && typeof w.id === 'string')
   const asked = all.filter((w) => w.status?.terminalCount !== 0).map((w) => w.id as string)
@@ -53,8 +62,9 @@ export async function listTerminals(host: JumpHost): Promise<LiveTerminals> {
   const queue = [FLOATING, ...asked.slice(0, MAX_WORKSPACES)]
   const ids = new Set<string>()
   const next = async (): Promise<void> => {
-    for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+    for (let id = queue.shift(); id !== undefined && !scan.expired; id = queue.shift()) {
       const answer = await host.call('terminal.list', { workspaceId: id }).catch(() => null)
+      if (scan.expired) return
       if (!Array.isArray(answer?.terminals) || answer.truncated === true) complete = false
       for (const t of Array.isArray(answer?.terminals) ? answer.terminals : []) {
         if (typeof t?.id !== 'string' || !t.id) continue
@@ -64,6 +74,7 @@ export async function listTerminals(host: JumpHost): Promise<LiveTerminals> {
     }
   }
   await Promise.all(Array.from({ length: PARALLEL }, next))
+  if (scan.expired) throw late()
   return { ids, complete }
 }
 
@@ -79,6 +90,8 @@ export class TerminalProbe {
   private askedAt: number | null = null
   /** The refresh under way, for tests. */
   pending: Promise<void> | null = null
+  /** Whether host calls of the last refresh are still open, also after it timed out. */
+  private unsettled = false
 
   constructor(host: JumpHost | null, opts: { now?: () => number; timeoutMs?: number } = {}) {
     const offers = (name: string) => {
@@ -95,7 +108,9 @@ export class TerminalProbe {
 
   /** The last answer (null: unknown). The same object until the terminals change, so readers can compare it. */
   live(): LiveTerminals | null {
-    if (this.host && !this.pending && (this.askedAt === null || this.now() - this.askedAt >= CACHE_MS)) {
+    // A refresh that timed out keeps the next one back until its open calls settle (at most PARALLEL of them), so
+    // an Orca that answers slowly or never is not asked more and more. Until then the answer is "unknown".
+    if (this.host && !this.pending && !this.unsettled && (this.askedAt === null || this.now() - this.askedAt >= CACHE_MS)) {
       this.pending = this.refresh(this.host).finally(() => {
         this.askedAt = this.now()
         this.pending = null
@@ -110,7 +125,13 @@ export class TerminalProbe {
       timer = setTimeout(() => done(null), this.timeoutMs)
       ;(timer as { unref?: () => void }).unref?.()
     })
-    const found = await Promise.race([listTerminals(host).catch(() => null), late])
+    const scan = { expired: false }
+    this.unsettled = true
+    const listing = listTerminals(host, scan).catch(() => null).finally(() => {
+      this.unsettled = false
+    })
+    const found = await Promise.race([listing, late])
+    scan.expired = true // a late answer is dropped, and asks for nothing more
     clearTimeout(timer)
     if (!sameAnswer(found, this.answer)) this.answer = found
   }

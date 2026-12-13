@@ -133,8 +133,14 @@ declare module 'orca' {
   interface PluginRequests {
     /** Every source's board from GET /api/snapshot. `run` is "<source id>~<run id>" or "active". */
     'board.snapshot': { input: { run: string }; output: BoardOverview }
-    /** Follows GET /api/events on every source and posts board.changed when something moves. */
-    'board.watch': { input: { run: string }; output: { watching: string } }
+    /**
+     * Follows GET /api/events on every source for this panel (`viewer`, an id of its own) and posts board.changed
+     * when something moves. A lease: asked again every 30 s, else it ends after 90 s (src/worker.ts Watchers).
+     * `renewed` false: the panel was not being followed, so it may have missed changes.
+     */
+    'board.watch': { input: { viewer: string; run: string }; output: { renewed: boolean } }
+    /** The panel closed. With the last one gone the worker follows nothing for the compact panel. */
+    'board.unwatch': { input: { viewer: string }; output: { known: boolean } }
     /** Full board: one GET of an allowlisted endpoint (src/relay.ts), relayed as the server sent it. */
     /** The sources from the "Board sources" setting, refused entries included with their error. */
     'board.sources': { input: Record<string, never> | undefined; output: { sources: BoardSourceInfo[]; localAvailable?: boolean } }

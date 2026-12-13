@@ -64,9 +64,10 @@ names starting with "Orca" for its own plugins). It adds:
   The two workspace lines are Orca's wording for the `workspace:read` and `workspace:write` capabilities, which
   [Show in Orca](#show-in-orca) needs (new in 0.4.5). When you click that action, Podwatch lists workspaces and their
   terminals to find the agent, focuses its terminal or shows its workspace. Since 0.4.8 it also uses `workspace:read`
-  to see whether a run's coordinator terminal is still open, at most every 30 s while a view reads this desktop's runs;
-  a run whose coordinator is closed folds under **Ended**. It never renames, hides, opens files or runs commands, though Orca's wording names everything those
-  capabilities allow. Nothing else: no storage, agents, terminal input or output.
+  to see whether a run's coordinator terminal is still open, at most every 30 s while a view reads this desktop's runs
+  (an open panel or tab; it stops when the last one closes, or within 90 s if it vanished without saying so); a run
+  whose coordinator is closed folds under **Ended**. It never renames, hides, opens files or runs commands, though
+  Orca's wording names everything those capabilities allow. Nothing else: no storage, agents, terminal input or output.
 
 ## Install
 
@@ -161,7 +162,7 @@ server: the board page and d3 (`shared/static/`), the SQL (`shared/sql/`) and th
 (`shared/redact.json`). Those are byte-for-byte copies of `orca_board/static/`, `orca_board/sql/` and
 `orca_board/redact.json`, which stay the files to edit: after changing one, run `python3 dev/sync_plugin.py` and
 commit both. `tests/test_plugin_folder.py` fails when a copy is stale, and keeps the folder under 1.5 MB and 80
-files (0.4.8: 68 files, 1.12 MB). Before 0.4.5 the whole repository was the plugin (160 files, 5.8 MB), which put
+files (0.4.8: 68 files, 1.13 MB). Before 0.4.5 the whole repository was the plugin (160 files, 5.8 MB), which put
 it into the plugin directory's review for size.
 
 ## Board sources
@@ -496,7 +497,7 @@ callout. The ones about a server that does not answer end with a link to this se
 | `board server not reachable at … (fetch failed: ENOTFOUND)` | The host name does not resolve | Check the address in **Board sources** and that the VPN is up |
 | `board server not reachable at … (<other detail>)` | Any other network error, such as a certificate the desktop does not trust | The detail names it. For a private certificate authority see [How it works](#how-it-works-and-what-it-can-reach) |
 | `<host> answered with a redirect to another address, which Podwatch does not follow` | Something in front of the board (a login page, a proxy that moves `http` to `https` or adds a path) sends the request elsewhere | Put the address the board itself answers at in **Board sources**; see [remote access](remote-access.md) |
-| `address not allowed: "…"` | The Board sources entry breaks the [address rules](#board-sources) | Fix the entry in **Board sources** (`local`, loopback `http` or `https` with a host name) |
+| `address not allowed` | The Board sources entry breaks the [address rules](#board-sources) | Fix the entry in **Board sources** (`local`, loopback `http` or `https` with a host name) |
 | `This Orca cannot read its runs itself (node:sqlite …)` (setup card), `Podwatch: node:sqlite is not available …` (plugin log) | This Orca's plugin workers run on a Node without `node:sqlite`, so `local` reads `http://127.0.0.1:8510` instead | Update Orca, or start a board server: `uvx orca-board` |
 | `… answered 503: orchestration.db is locked by another process` (built-in source) | Another process held a write lock on `orchestration.db` for longer than 5 s. The request returned no data | Usually passes on the next poll |
 | `… answered 503: orchestration.db does not have the tables and columns Podwatch reads (missing: …)` (built-in source) | The file is not Orca's orchestration database, or Orca and Podwatch disagree about the schema (one is older than the other). Podwatch ran no data query on it | Check the file in Orca's data folder; otherwise update the older one: Podwatch (`orca plugin update contextum-ai.board-panel`) or Orca. [ACCESS.md](../../orca-panel/ACCESS.md) lists the tables and columns Podwatch reads |
