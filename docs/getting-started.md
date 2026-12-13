@@ -55,6 +55,13 @@ repeats this.
 **Side panel.** Click a card (or press Enter on it) for the task's spec, result, workers and its message thread.
 Escape closes it.
 
+**Filter.** Press `/` (or click the filter field at the lower left of the tree) and type: everything in the tree that does not match
+is dimmed. It looks in task titles, specs, results and ids, in agents, models and worktrees, in the health flags and
+in the messages of each task. Several words must all match. Escape clears it.
+
+**Keys.** `/` filter, `d` show or hide done work, `f` fit the tree, `r` start the replay or go back to live. They do
+nothing while you type in a field or hold Ctrl, Alt or Cmd.
+
 **Ticker.** The newest events, one line each, under the replay bar.
 
 **Replay.** Press Replay to play the focused run back from its start. Drag the scrubber to jump, pick a speed (1×, 10×,
@@ -62,10 +69,10 @@ Escape closes it.
 
 ## 3. Point it at your Orca
 
-**In the Orca desktop app**, install the plugin: **Settings → Plugins → ⋯ → Catalog sources…**, add
-`https://github.com/Contextum-AI/orca-board.git` with ref `main`, then install **Podwatch** from **Settings →
-Plugins**, approve it, and open it in the right sidebar. Details in
-the [Orca plugin guide](guides/orca-panel.md).
+**In the Orca desktop app**, install the plugin: click **Open in Orca** on
+[its directory page](https://orca.dev/plugins/Contextum-AI/orca-board) or search for **Podwatch** in **Settings →
+Plugins**, install and approve it, and open it in the right sidebar. Details in the
+[Orca plugin guide](guides/orca-panel.md).
 
 **In a browser**, stop the demo (Ctrl+C) and start the board without `--demo`. It reads `~/.orca/orchestration.db`,
 which Orca creates the first time you run an orchestration.

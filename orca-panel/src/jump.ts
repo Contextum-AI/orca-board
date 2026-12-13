@@ -144,7 +144,8 @@ export function rowMatch(row: { id: string; path: string }, worktree: string): 0
 }
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
-const uuidOf = (s: string) => (UUID.exec(s)?.[0] ?? '').toLowerCase()
+/** The terminal uuid in a terminal id or handle (which may carry a host prefix), or ''. */
+export const uuidOf = (s: string) => (UUID.exec(s)?.[0] ?? '').toLowerCase()
 
 /** Whether a terminal id Orca lists is one of the handles: the same id, or the same terminal uuid. */
 export function sameTerminal(id: string, handle: string): boolean {

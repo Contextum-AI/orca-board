@@ -24,7 +24,7 @@ import {
   update,
   type PanelContext
 } from 'orca'
-import { collectKeys, focusFor, sourceTree, statusTone } from './lineage'
+import { collectKeys, focusFor, runBadges, runOptions, sourceTree } from './lineage'
 import type { BoardOverview } from './protocol'
 
 const SETTINGS_PATH = 'Settings → Plugins → Podwatch → Board sources'
@@ -32,6 +32,10 @@ const SETTINGS_PATH = 'Settings → Plugins → Podwatch → Board sources'
 const runChoice = atom('run', 'active', { persist: 'plugin' })
 const overview = atom<BoardOverview | null>(null)
 const live = atom<Record<string, boolean>>({})
+/** When the overview was read, and the clock: their difference keeps the run time of live workers going. */
+const readAt = atom(0)
+const clock = atom(0)
+const CLOCK_MS = 30_000
 /** The answer to the last "Show in Orca" (a tree click on the coordinator, a task or a worker). */
 const jumped = atom<{ ok: boolean; message: string } | null>(null)
 
@@ -52,7 +56,11 @@ async function showInOrca(key: string): Promise<void> {
 }
 
 async function refresh(): Promise<void> {
-  set(overview, await plugin.request('board.snapshot', { run: read(runChoice) }))
+  const answer = await plugin.request('board.snapshot', { run: read(runChoice) })
+  const at = Date.now()
+  set(readAt, at)
+  set(clock, at)
+  set(overview, answer)
 }
 
 async function follow(): Promise<void> {
@@ -70,6 +78,8 @@ export function setup(ctx: PanelContext): void {
   ctx.subscriptions.push(plugin.on('board.changed', () => void refresh()))
   ctx.subscriptions.push(plugin.on('board.stream', ({ source, connected }) => update(live, (m) => ({ ...m, [source]: connected }))))
   ctx.subscriptions.push(plugin.on('board.sources.changed', () => (set(runChoice, 'active'), void follow())))
+  const ticking = setInterval(() => set(clock, Date.now()), CLOCK_MS)
+  ctx.subscriptions.push({ dispose: () => clearInterval(ticking) })
   void follow()
 }
 
@@ -81,11 +91,8 @@ export default function Panel() {
   if (data === null) return <Spinner label="Loading Podwatch" />
   const reachable = data.sources.filter((s) => s.snapshot.ok)
   const failed = data.sources.filter((s) => !s.snapshot.ok)
-  const options = [
-    { value: 'active', label: 'Newest run of each source' },
-    ...reachable.flatMap((s) => (s.snapshot.ok ? s.snapshot.runs : []).map((r) => ({ value: `${s.id}~${r.id}`, label: `${s.label} · ${r.objective}` })))
-  ]
-  const items = sourceTree(data.sources, liveBy)
+  const options = runOptions(data.sources)
+  const items = sourceTree(data.sources, liveBy, Math.max(0, (read(clock) - read(readAt)) / 1000))
   const messages = reachable
     .flatMap((s) => (s.snapshot.ok ? s.snapshot.messages.map((m) => ({ ...m, source: s.label, key: `${s.id}:${m.seq}` })) : []))
     .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
@@ -113,13 +120,11 @@ export default function Panel() {
         s.snapshot.ok && s.snapshot.run ? (
           <Row key={s.id} gap="xs" wrap>
             <Badge tone={liveBy[s.id] ? 'success' : 'neutral'}>{`${s.label}: ${liveBy[s.id] ? 'live' : 'idle'}`}</Badge>
-            {Object.entries(s.snapshot.run.taskCounts).map(([status, n]) => (
-              <Badge key={status} tone={statusTone(status)}>
-                {`${n} ${status}`}
+            {runBadges(s.snapshot).map((b) => (
+              <Badge key={b.key} tone={b.tone}>
+                {b.text}
               </Badge>
             ))}
-            <Badge tone="accent">{`${s.snapshot.run.activeWorkers} active`}</Badge>
-            {s.snapshot.run.pendingGates > 0 ? <Badge tone="warning">{`${s.snapshot.run.pendingGates} gate open`}</Badge> : null}
           </Row>
         ) : null
       )}

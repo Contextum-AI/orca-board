@@ -23,8 +23,10 @@ names starting with "Orca" for its own plugins). It adds:
 
 - **Podwatch**, a right-sidebar panel with the full board.
 - **Podwatch (compact)**, a right-sidebar panel with a compact tree drawn with Orca's own controls: one section
-  per board source, each with the coordinator, tasks, workers, gates, counts and the newest message subjects. Handy
-  when the sidebar is narrow.
+  per board source, each with the coordinator, tasks, workers (agent, model and run time), gates, counts and the newest
+  message subjects. It follows the full board's rules: the run picker lists runs by state, work left open folds with
+  finished work, and the badge counts only failed and blocked tasks that still need someone. Handy when the sidebar is
+  narrow.
 - **An editor for `.orcaboard` files**: open such a file and the full board fills a main-area tab.
 - **A setting, Board sources** (Settings → Plugins → Podwatch): where the board reads runs from. The default,
   `This desktop = local`, is this desktop's own Orca, read by the plugin itself. See [Board sources](#board-sources).
@@ -60,30 +62,42 @@ names starting with "Orca" for its own plugins). It adds:
   ```
 
   The two workspace lines are Orca's wording for the `workspace:read` and `workspace:write` capabilities, which
-  [Show in Orca](#show-in-orca) needs (new in 0.4.5). Podwatch uses them for that action only, and
-  only when you click it: it lists workspaces and their terminals to find the agent, focuses its terminal or shows its
-  workspace. It never renames, hides, opens files or runs commands, though Orca's wording names everything those
+  [Show in Orca](#show-in-orca) needs (new in 0.4.5). When you click that action, Podwatch lists workspaces and their
+  terminals to find the agent, focuses its terminal or shows its workspace. Since 0.4.8 it also uses `workspace:read`
+  to see whether a run's coordinator terminal is still open, at most every 30 s while a view reads this desktop's runs;
+  a run whose coordinator is closed folds under **Ended**. It never renames, hides, opens files or runs commands, though Orca's wording names everything those
   capabilities allow. Nothing else: no storage, agents, terminal input or output.
 
 ## Install
 
 The plugin is the `orca-panel/` folder of the repository, not the whole repository (see
-[the plugin folder](#the-plugin-folder)). Orca installs a plugin from a subfolder only through a catalog, so install
-Podwatch from a catalog: Orca's plugin directory once it lists Podwatch, or this repository's own catalog until then.
+[the plugin folder](#the-plugin-folder)). Install it from Orca's plugin directory, which lists it as **Podwatch**.
 
 These commands use `orca`, Orca's CLI on macOS and Windows and inside Orca's own terminals. On Linux, where `orca`
 can be the GNOME screen reader, use `orca-ide` instead ([Orca's install docs](https://orca.dev/docs/install)).
 
 ### From Orca's plugin directory
 
-In Orca: **Settings → Plugins**, search for **Podwatch** and install it. From a terminal:
-`orca plugin install contextum-ai.board-panel`. A community plugin is checked by machine; the first listing of a
-plugin that runs its own code waits for a maintainer's review.
+**One click:** on [Podwatch's directory page](https://orca.dev/plugins/Contextum-AI/orca-board), click **Open in Orca**.
+Orca opens on the plugin, ready to install. The button's address is
+`orca://plugins/contextum-ai.board-panel?catalog=community`.
 
-### From this repository's catalog
+**In Orca:** **Settings → Plugins**, search for **Podwatch** and install it.
 
-The repository's root holds `orca-catalog.json`, a catalog with Podwatch's released versions, each pinned to its
-commit and file hash. Add it once, then install:
+**From a terminal:**
+
+```sh
+orca plugin install contextum-ai.board-panel
+```
+
+Orca then asks you to approve the plugin (on the command line it prints `approval_required` and the command to
+re-run with `--approve <fingerprint>`). It shows the publisher `contextum-ai` and this repository.
+
+### Fallback: this repository's Git URL
+
+Use this when your Orca does not show the community directory, or cannot reach it. The repository's root holds
+`orca-catalog.json`, a catalog with Podwatch's released versions, each pinned to its commit and file hash. Add it
+once, then install:
 
 In Orca: **Settings → Plugins → ⋯ → Catalog sources…**, add `https://github.com/Contextum-AI/orca-board.git` with ref
 `main`, then search for **Podwatch** in **Settings → Plugins**. From a terminal:
@@ -93,8 +107,7 @@ orca plugin catalog add Contextum-AI/orca-board            # prints approval_req
 orca plugin install contextum-ai.board-panel
 ```
 
-Orca then asks you to approve the plugin (on the command line it prints `approval_required` and the command to
-re-run with `--approve <fingerprint>`). It shows the publisher `contextum-ai` and this repository.
+The approval is the same as above.
 
 **Add plugin → From a Git URL…** with `https://github.com/Contextum-AI/orca-board` no longer works from 0.4.5 on: a
 Git URL install reads `orca-plugin.json` at the repository's root, and from 0.4.5 it is in `orca-panel/`. Such an
@@ -112,8 +125,8 @@ orca plugin update contextum-ai.board-panel    # or: orca plugin update --all
 An update that asks for no new access keeps its approval; one that does shows **Update needs review** and keeps the
 running version. Coming from 0.3, also see [updating from 0.3](#updating-from-03).
 
-**Installed from the Git URL (0.4.4 or earlier)?** That install cannot update to 0.4.5. Add the catalog as above and
-run `orca plugin install contextum-ai.board-panel` (or install Podwatch in **Settings → Plugins**). It replaces the
+**Installed from the Git URL (0.4.4 or earlier)?** That install cannot update to 0.4.5. Install Podwatch from the
+directory as above (or run `orca plugin install contextum-ai.board-panel`). It replaces the
 Git install under the same name, so your Board sources stay; approve it once more, because the plugin now comes from
 another folder of the repository.
 
@@ -148,7 +161,7 @@ server: the board page and d3 (`shared/static/`), the SQL (`shared/sql/`) and th
 (`shared/redact.json`). Those are byte-for-byte copies of `orca_board/static/`, `orca_board/sql/` and
 `orca_board/redact.json`, which stay the files to edit: after changing one, run `python3 dev/sync_plugin.py` and
 commit both. `tests/test_plugin_folder.py` fails when a copy is stale, and keeps the folder under 1.5 MB and 80
-files (0.4.7: 65 files, 1.08 MB). Before 0.4.5 the whole repository was the plugin (160 files, 5.8 MB), which put
+files (0.4.8: 68 files, 1.12 MB). Before 0.4.5 the whole repository was the plugin (160 files, 5.8 MB), which put
 it into the plugin directory's review for size.
 
 ## Board sources
@@ -224,7 +237,8 @@ and status; pick a run and the board draws it, follows it live and replays it fr
 the side panel belong to the selected run. In a narrow sidebar the runs and the stats become scrolling strips, so the
 tree keeps the room; drag and scroll to pan and zoom, and press **Fit** to fit it. Finished work, and work left open (redone later or untouched for six hours), folds into "N done · M left open" chips by default
 (**Show done** at the bottom right brings it back), and the Health and Workers tiles open the health list and the
-agent profiles of the selected run's own source.
+agent profiles of the selected run's own source. Press `/` to filter the tree; `d`, `f` and `r` are Show done, Fit and
+Replay ([all keys](../getting-started.md)).
 
 ### As a tab: `.orcaboard` files
 
@@ -436,6 +450,8 @@ this, so prefer it for the remote source.
   boards may even have runs with the same id.
 - What you see from a board server is what it sends: the server redacts secrets in text fields (unless it runs with
   `--no-redact`), and the plugin passes its answers through unchanged.
+- The worker follows no redirects: a board address that answers with one is shown as an error, so a request never
+  leaves the addresses you listed.
 - The compact panel uses the same worker but shapes a smaller snapshot per source and drops message bodies.
 - For an `https` source the worker uses Node's certificate store; Orca passes `NODE_EXTRA_CA_CERTS` and the related
   TLS settings through when its own environment sets them, for a private certificate authority.
@@ -479,6 +495,7 @@ callout. The ones about a server that does not answer end with a link to this se
 | `no data from the board server at … for 45 s` | An open live stream stopped bringing data. The server pings every 15 s, so three missed pings mean it stopped or the connection broke (a suspended job, a laptop that slept, a dropped tunnel) | Nothing to do if it recovers: the board reconnects by itself and catches up. If it repeats, see the line above |
 | `board server not reachable at … (fetch failed: ENOTFOUND)` | The host name does not resolve | Check the address in **Board sources** and that the VPN is up |
 | `board server not reachable at … (<other detail>)` | Any other network error, such as a certificate the desktop does not trust | The detail names it. For a private certificate authority see [How it works](#how-it-works-and-what-it-can-reach) |
+| `<host> answered with a redirect to another address, which Podwatch does not follow` | Something in front of the board (a login page, a proxy that moves `http` to `https` or adds a path) sends the request elsewhere | Put the address the board itself answers at in **Board sources**; see [remote access](remote-access.md) |
 | `address not allowed: "…"` | The Board sources entry breaks the [address rules](#board-sources) | Fix the entry in **Board sources** (`local`, loopback `http` or `https` with a host name) |
 | `This Orca cannot read its runs itself (node:sqlite …)` (setup card), `Podwatch: node:sqlite is not available …` (plugin log) | This Orca's plugin workers run on a Node without `node:sqlite`, so `local` reads `http://127.0.0.1:8510` instead | Update Orca, or start a board server: `uvx orca-board` |
 | `… answered 503: orchestration.db is locked by another process` (built-in source) | Another process held a write lock on `orchestration.db` for longer than 5 s. The request returned no data | Usually passes on the next poll |

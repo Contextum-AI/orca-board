@@ -132,7 +132,8 @@ there is one of each thing they must agree on:
   profiles and threshold derivation are ported line for line.
 - **Redaction**: the patterns are data in `orca_board/redact.json`, written in the regex syntax Python and JavaScript
   (with the `u` flag) both read (`tests/test_redact_data.py` lists the differences and how the file avoids them).
-  Both readers redact every string they answer, on by default.
+  Both readers redact every string they answer, on by default, and mask a message body before they cut it to 4000
+  characters.
 - **Golden answers** in `tests/golden/`: snapshot, history, health, profiles and a short events sequence from the
   synthetic fixture (`tests/fixture_db.py`), plus redaction cases. `tests/test_golden.py` checks that the Python
   server still gives them; `tests/plugin/local.test.ts` builds the same fixture, asks the Node reader every
@@ -143,7 +144,8 @@ there is one of each thing they must agree on:
 The change feed is ported too: both poll once a second, push only what changed, and ping every 15 s. The Node reader
 reads each snapshot and each poll in one read transaction, so a write that lands mid-poll is seen whole or not at
 all. Where the Python server opens a connection per request, the Node reader keeps one per worker (see above). The
-plugin's other differences are deliberate: the local source has no `--threshold` or `--no-redact`, and when Orca's
+plugin's other differences are deliberate: `coordinator_open` comes from Orca's plugin API (`workspace.list` and
+`terminal.list`) instead of the `terminal list` command, the local source has no `--threshold` or `--no-redact`, and when Orca's
 worker runtime lacks `node:sqlite` the plugin falls back to a board server at `http://127.0.0.1:8510`.
 
 ## Why read SQLite instead of Orca's API

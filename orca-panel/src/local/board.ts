@@ -4,6 +4,8 @@
 // and shapes rows exactly as it does, so both readers give the same JSON (tests/golden/*.json, checked by
 // tests/plugin/local.test.ts). SELECT only; the connection is opened read-only (reader.ts).
 import type { SqlName } from './data.ts'
+import { capText, redactThenCap, type Redactor } from './redact.ts'
+import { coordinatorOpen, type LiveTerminals } from './terminals.ts'
 
 export const BODY_CAP = 4000
 const ACTIVE_STATES = ['starting', 'ready', 'stopping']
@@ -41,6 +43,10 @@ export interface Db {
 export interface Conn {
   db: Db
   sql: Record<SqlName, string>
+  /** Masks secrets in a message body before it is cut to BODY_CAP, so the cut never splits one into a visible part. */
+  redact?: Redactor | null
+  /** The live terminals for `coordinator_open` (terminals.ts); absent or null: unknown. */
+  live?: LiveTerminals | null
 }
 
 const all = (c: Conn, sql: string, args: Value[] = []): Row[] => c.db.prepare(sql).all(...args)
@@ -132,7 +138,7 @@ export function startedBy(r: Row, found: Starters): Json | null {
   return null
 }
 
-function shapeRun(r: Row, found: Starters | null = null): Json {
+function shapeRun(c: Conn, r: Row, found: Starters | null = null): Json {
   const handles = parseJson(r.coordinator_handles)
   const counts = parseJson(r.task_counts)
   return {
@@ -148,20 +154,19 @@ function shapeRun(r: Row, found: Starters | null = null): Json {
     last_activity: secs(r.last_activity),
     open_issues: truthy(parseJson(r.open_issues)) ? parseJson(r.open_issues) : { failed: 0, blocked: 0 },
     started_by: found ? startedBy(r, found) : null,
-    // The Python server probes Orca's live terminals for this; the local reader cannot, so: unknown.
-    coordinator_open: null
+    coordinator_open: coordinatorOpen({ coordinator_handles: handles, coordinator_handle: r.coordinator_handle }, c.live ?? null)
   }
 }
 
 export function runs(c: Conn, found: Starters | null = null): Json[] {
   const rows = all(c, c.sql.run_summary + ORDER_RUNS)
   const have = found ?? starters(c)
-  return rows.map((r) => shapeRun(r, have))
+  return rows.map((r) => shapeRun(c, r, have))
 }
 
 export function run(c: Conn, runId: string, found: Starters | null = null): Json | null {
   const r = one(c, c.sql.run_summary + ' WHERE r.id = ?', [runId])
-  return r ? shapeRun(r, found ?? starters(c)) : null
+  return r ? shapeRun(c, r, found ?? starters(c)) : null
 }
 
 /** The run with the newest last_activity (then newest created_at); the first such run in runs() order. */
@@ -351,15 +356,10 @@ export class Resolver {
 
 // ------------------------------------------------------------------------------------------- messages
 
-/** The first `n` code points of `text`, and whether it had more (Python slices code points). */
-function capText(text: string, n: number): [string, boolean] {
-  if (text.length <= n) return [text, false]
-  const points = Array.from(text)
-  return points.length > n ? [points.slice(0, n).join(''), true] : [text, false]
-}
-
-function shapeMessage(r: Row, resolver: Resolver): Json {
-  const [body, cut] = capText(r.body || '', BODY_CAP)
+function shapeMessage(c: Conn, r: Row, resolver: Resolver): Json {
+  // Redact first, then cut: a secret across the cut would leave a start that no pattern recognises.
+  const text: string = r.body || ''
+  const [body, cut] = c.redact ? redactThenCap(text, BODY_CAP, c.redact) : capText(text, BODY_CAP)
   return {
     id: r.id,
     run_id: r.run_id,
@@ -397,7 +397,7 @@ export function messages(c: Conn, runId: string | null = null, opts: { afterSeq?
   } else {
     sql += ' ORDER BY m.sequence'
   }
-  return all(c, sql, args).map((r) => shapeMessage(r, resolver))
+  return all(c, sql, args).map((r) => shapeMessage(c, r, resolver))
 }
 
 // ------------------------------------------------------------------------------------------- cursor

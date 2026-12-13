@@ -12,6 +12,11 @@ export interface BoardRun {
   activeWorkers: number
   pendingGates: number
   lastActivity: string | null
+  /** Where the run stands, by the board's own rule (src/logic.ts runState), and the few words the run rail shows for it. */
+  state: 'gate' | 'attention' | 'running' | 'idle' | 'stale' | 'abandoned' | 'ended' | 'done'
+  stateText: string
+  /** Failed and blocked tasks still worth acting on (`open_issues`), without the ones left open. */
+  openIssues: { failed: number; blocked: number }
   /** The worker in another run of the same source that started this run (docs/reference/api.md), or null. */
   startedBy: { run: string; dispatch: string; task: string | null } | null
 }
@@ -22,6 +27,8 @@ export interface BoardTask {
   title: string
   status: string
   deps: string[]
+  /** Nobody is on it any more (src/logic.ts leftOpen): redone by a later task, or untouched for six hours. */
+  left: 'redone' | 'stale' | null
 }
 
 export interface BoardDispatch {
@@ -31,6 +38,9 @@ export interface BoardDispatch {
   state: string | null
   presence: string | null
   agent: string | null
+  model: string | null
+  /** Seconds it ran, up to the snapshot's `generatedAt` while it is live. */
+  runSeconds: number | null
   creatorDispatchId: string | null
   lastError: string | null
   /** The worker's terminal handles (`terminal_handle`, `assignee_handle`), for "Show in Orca". */

@@ -8,9 +8,10 @@
 // - the full board page (shared/static/index.html, a copy of orca_board/static/index.html, as the
 //   html panel and the .orcaboard editor): board.get / board.stream.*, relayed as the server sent them (src/relay.ts).
 import type { OrcaWorkerApi } from 'orca/worker'
-import type { BoardMessage, BoardOverview, BoardSnapshot, BoardSourceView } from './protocol'
+import type { BoardMessage, BoardOverview, BoardRun, BoardSnapshot, BoardSourceView } from './protocol'
 import { callerId, DEFAULT_BASE_URL, LOCAL, parseSources, Relay, RelayError, silenceWatch, silent, STREAM_SILENCE_MS, unreachable, type BoardSource, type LocalAvailability, type Target } from './relay.ts'
-import { createLocal, detectSqlite, routingFetch, type LocalReader, type LocalSupport } from './local/index.ts'
+import { createLocal, detectSqlite, routingFetch, TerminalProbe, type LocalReader, type LocalSupport } from './local/index.ts'
+import { leftOpen, runState, sortRuns, stateText, supersededBy, tMs, workerSeconds, type RunState } from './logic.ts'
 import { canJump, focusAgent, JumpError, jumpHost, readFocusInput, type FocusAnswer } from './jump.ts'
 
 export { DEFAULT_BASE_URL }
@@ -57,14 +58,24 @@ export function coordinatorHandles(r: Json): string[] {
   return strings([r.coordinator_handle, ...(Array.isArray(r.coordinator_handles) ? [...r.coordinator_handles].reverse() : [])])
 }
 
-/** Shapes a /api/snapshot answer into what the panel draws. Message bodies are dropped here. */
+/**
+ * Shapes a /api/snapshot answer into what the panel draws: the runs in the board's rail order with their state,
+ * the tasks nobody is on any more marked, each worker with its model and run time. Message bodies are dropped here.
+ */
 export function toSnapshot(base: string, data: Json): BoardSnapshot {
-  const run = (r: Json) => ({
+  // The source's own clock: run states and run times never depend on this machine's.
+  const now = tMs(data.generated_at) ?? Date.now()
+  const superseded = supersededBy(data.runs)
+  const left = leftOpen(data.tasks, data.dispatches, data.gates, now)
+  const run = (r: Json, st: RunState = runState(r, now, superseded)): BoardRun => ({
     id: String(r.id),
     objective: clip(r.objective || r.id, 200),
     activeWorkers: Number(r.active_workers) || 0,
     pendingGates: Number(r.pending_gates) || 0,
     lastActivity: r.last_activity ?? null,
+    state: st.state,
+    stateText: clip(stateText(r, st), 120),
+    openIssues: { failed: st.failed, blocked: st.blocked },
     startedBy: r.started_by && r.started_by.run_id != null
       ? { run: String(r.started_by.run_id), dispatch: String(r.started_by.dispatch_id), task: r.started_by.task_id ?? null }
       : null
@@ -81,14 +92,15 @@ export function toSnapshot(base: string, data: Json): BoardSnapshot {
     ok: true,
     baseUrl: base,
     generatedAt: String(data.generated_at ?? ''),
-    runs: (data.runs ?? []).map(run),
+    runs: sortRuns(data.runs, now).map(({ r, s }) => run(r, s)),
     run: data.run ? { ...run(data.run), taskCounts: data.run.task_counts ?? {}, coordinatorHandles: coordinatorHandles(data.run) } : null,
     tasks: (data.tasks ?? []).map((t: Json) => ({
       id: String(t.id),
       parentId: t.parent_id ?? null,
       title: clip(t.display_name || t.title || t.id, 200),
       status: String(t.status ?? ''),
-      deps: Array.isArray(t.deps) ? t.deps.map(String) : []
+      deps: Array.isArray(t.deps) ? t.deps.map(String) : [],
+      left: left.get(String(t.id)) ?? null
     })),
     dispatches: (data.dispatches ?? []).map((d: Json) => ({
       id: String(d.id),
@@ -97,6 +109,8 @@ export function toSnapshot(base: string, data: Json): BoardSnapshot {
       state: d.state ?? null,
       presence: d.presence ?? null,
       agent: d.agent ?? null,
+      model: typeof d.model === 'string' && d.model ? clip(d.model, 80) : null,
+      runSeconds: workerSeconds(d, now),
       creatorDispatchId: d.creator_dispatch_id ?? null,
       lastError: d.last_error ? clip(d.last_error, 200) : null,
       handles: strings([d.terminal_handle, d.assignee_handle]),
@@ -117,7 +131,7 @@ export async function fetchSnapshot(where: Target, runId: string, fetchFn: typeo
   const base = where.address
   const url = `${base}/api/snapshot?run=${encodeURIComponent(runId || 'active')}&messages=${MESSAGES}`
   try {
-    const res = await fetchFn(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(20_000) })
+    const res = await fetchFn(url, { headers: { accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(20_000) })
     if (res.status === 404) return { ok: false, baseUrl: base, error: `unknown run ${runId} at ${base}` }
     if (!res.ok) {
       // Only the built-in local source's own error text is shown (a locked or incompatible orchestration.db): it
@@ -217,7 +231,7 @@ export class Watcher {
       reader?.cancel().catch(() => {})
     }, this.timers)
     try {
-      const res = await this.fetch(url, { headers: { accept: 'text/event-stream' }, signal: abort.signal })
+      const res = await this.fetch(url, { headers: { accept: 'text/event-stream' }, redirect: 'error', signal: abort.signal })
       if (!res.ok || !res.body) throw Object.assign(new Error(`events answered ${res.status}`), { answered: true })
       this.orca.panels.post('board.stream', { source, connected: true, error: null })
       // The built-in local source connects again after a failure (a locked or incompatible orchestration.db that
@@ -378,7 +392,10 @@ export const deps: { support: () => LocalSupport } = { support: () => detectSqli
 
 export default function activate(orca: OrcaWorkerApi): void {
   // The built-in local source, when this Orca's worker runtime has node:sqlite (Node 24 in Orca's Electron).
-  const made = createLocal(deps.support())
+  // Which coordinator terminals are open comes from Orca's own terminal list, asked at most twice a minute and
+  // only while a view reads the local source (src/local/terminals.ts).
+  const probe = new TerminalProbe(jumpHost(orca))
+  const made = createLocal(deps.support(), { live: () => probe.live() })
   local = made.reader
   const availability: LocalAvailability = { available: !!made.reader, reason: made.reason }
   if (made.reason) {

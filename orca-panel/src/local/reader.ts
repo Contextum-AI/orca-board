@@ -26,6 +26,7 @@ import * as B from './board.ts'
 import { loadRedact, loadSql, type SqlName } from './data.ts'
 import { locateDb } from './paths.ts'
 import { compileRedact, scrub, type Redactor } from './redact.ts'
+import type { LiveTerminals } from './terminals.ts'
 
 /** The address a local source carries in place of an origin; URLs are `local/api/...`. */
 export const LOCAL_ADDRESS = 'local'
@@ -52,6 +53,8 @@ export interface LocalOptions {
   label?: string
   /** Mask secrets (default true, as the server). */
   redact?: boolean
+  /** The live terminals for `coordinator_open` (terminals.ts TerminalProbe.live); default: unknown. Never waits. */
+  live?: () => LiveTerminals | null
   now?: () => number
 }
 
@@ -112,12 +115,14 @@ export class ChangeFeed {
   private gateSig = new Map<string, string>()
   private runSig = new Map<string, string>()
   private statsSig: string | null = null
+  private live: LiveTerminals | null = null
 
   /** With `c`, the feed starts at the database's current state; without, at an empty database (the file
    * does not exist yet), so everything in it is new once it appears. */
   constructor(c: B.Conn | null, runId: string | null, since: number | null) {
     this.runId = runId
     if (c) {
+      this.live = c.live ?? null
       const cur = B.cursor(c)
       this.msgSeq = cur.message_seq
       this.taskTs = cur.task_ts
@@ -181,9 +186,12 @@ export class ChangeFeed {
     for (const d of changedD) events.push(['dispatch', d])
     for (const g of changedG) events.push(['gate', g])
 
+    // A coordinator terminal that opened or closed changes no row: the changed set of live terminals does.
     const curRunTs = B.cursor(c).run_ts
-    if (events.length || curRunTs !== this.runTs) {
+    const live = c.live ?? null
+    if (events.length || curRunTs !== this.runTs || live !== this.live) {
       this.runTs = curRunTs
+      this.live = live
       for (const r of B.runs(c)) {
         const s = sig(r)
         if (this.runSig.get(r.id) !== s) {
@@ -215,6 +223,7 @@ export class LocalReader {
   private dbPath: () => string
   private sql: Record<SqlName, string>
   private redactor: Redactor | null
+  private live: () => LiveTerminals | null
   readonly pollMs: number
   readonly pingMs: number
   private label: string
@@ -229,6 +238,7 @@ export class LocalReader {
     this.dbPath = opts.dbPath ?? (() => locateDb())
     this.sql = loadSql()
     this.redactor = opts.redact === false ? null : compileRedact(loadRedact())
+    this.live = opts.live ?? (() => null)
     this.pollMs = opts.pollMs ?? POLL_MS
     this.pingMs = opts.pingMs ?? PING_MS
     this.label = opts.label ?? 'This desktop'
@@ -245,21 +255,27 @@ export class LocalReader {
   /** The open connection, or null when orchestration.db does not exist (yet). Throws when it cannot be opened. */
   private conn(): B.Conn | null {
     const path = this.dbPath()
-    if (this.db && this.openPath === path && existsSync(path)) return { db: this.db as unknown as B.Db, sql: this.sql }
+    if (this.db && this.openPath === path && existsSync(path)) return this.connOf(this.db)
     this.closeDb()
     if (!existsSync(path)) return null
     const db = new this.sqlite.DatabaseSync(path, { readOnly: true, timeout: BUSY_TIMEOUT_MS } as ConstructorParameters<typeof DatabaseSync>[1])
     try {
       db.exec('PRAGMA query_only=1')
-      // A pure function the profile queries group by; it reads and writes nothing.
-      db.function('title_pattern', { deterministic: true }, (t: unknown) => B.titlePattern(t))
+      // A pure function the profile queries group by; it reads and writes nothing. It cuts titles to 80
+      // characters, so secrets are masked before, as in the titles the page compares the patterns with.
+      db.function('title_pattern', { deterministic: true }, (t: unknown) =>
+        B.titlePattern(this.redactor && typeof t === 'string' ? this.redactor(t) : t))
     } catch (err) {
       db.close()
       throw err
     }
     this.db = db
     this.openPath = path
-    return { db: db as unknown as B.Db, sql: this.sql }
+    return this.connOf(db)
+  }
+
+  private connOf(db: DatabaseSync): B.Conn {
+    return { db: db as unknown as B.Db, sql: this.sql, redact: this.redactor, live: this.live() }
   }
 
   private closeDb(): void {
@@ -438,7 +454,7 @@ export class LocalReader {
       feed = this.read((c) => new ChangeFeed(c, runParam === 'all' ? null : this.resolveRun(c, runParam), since))
     } catch (err) {
       const [status, error] = err instanceof HttpError ? [err.status, err.message] : [503, databaseError(err)]
-      return jsonResponse(status, { error })
+      return jsonResponse(status, this.redactor ? scrub({ error }, this.redactor) : { error })
     }
     const encoder = new TextEncoder()
     let pollTimer: ReturnType<typeof setInterval> | null = null
