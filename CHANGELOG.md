@@ -18,7 +18,7 @@ Podwatch installs from Orca's plugin directory in one click. The board gets a fi
   id, status, spec, result), agents (agent, model, worktree, errors), health flags, gates, messages and started runs.
   Every word must match; a chip stays bright, with a count, when a task folded into it matches. Keys: `d` Show done,
   `f` Fit, `r` Replay and back to live, Escape clears the filter; the hint is next to the field. They do nothing
-  while you type or with Ctrl, Alt or Cmd held, and Escape in another field or list stays that control's own.
+  while you type or with Ctrl, Alt or Cmd held, and Escape in another field, a list or the replay slider stays that control's own.
 - plugin: the worker follows no redirect from a board server (`redirect: 'error'` on every request and stream), so
   the Board sources address rules hold for every request it makes; the source then says that the address redirects. The
   server's `--source` never followed one; tests now cover every redirect status there too.
@@ -28,7 +28,8 @@ Podwatch installs from Orca's plugin directory in one click. The board gets a fi
   on beyond that can still be split (`orca-panel/ACCESS.md`, section 2). The plugin also masks the error of an event
   stream that cannot open.
 - plugin and server: the error about a refused board address (Board sources, an `.orcaboard` file's `baseUrl`,
-  `--source`) names the rule and the entry and no longer repeats the address, which may hold a password.
+  `--source`) names the rule and the entry and no longer repeats the address, which may hold a password. The run rail
+  shows a file's `baseUrl` only once it is accepted.
 - plugin: `ACCESS.md` is held to SQLite's own account of the columns each query reads, and a database that another
   process really holds locked is tested.
 - plugin, Podwatch (compact): the same rules as the full board. Work left open folds with finished work ("4 done · 2

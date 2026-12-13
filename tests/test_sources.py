@@ -15,6 +15,7 @@ import tempfile
 import threading
 import time
 import unittest
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
@@ -424,11 +425,16 @@ class DownSourceTests(unittest.TestCase):
 
     def test_redirects_are_never_followed(self):
         """Every redirect status, for a GET and for the event stream: refused, and its target is never asked."""
-        target, fake = FakeBoard(), FakeBoard()
+        target = FakeBoard()
+        self.addCleanup(target.stop)
+        fake = FakeBoard()
+        self.addCleanup(fake.stop)
+        # A path only this test asks for: another program on this computer may poll any local port.
+        landing = "/redirect-target-" + uuid.uuid4().hex
         for status in (301, 302, 303, 307, 308):
             def answer(h, status=status):
                 h.send_response(status)
-                h.send_header("Location", target.origin + h.path)
+                h.send_header("Location", target.origin + landing)
                 h.send_header("Content-Length", "0")
                 h.end_headers()
             board = Board(DB, [("Odd", fake.origin)])
@@ -441,9 +447,10 @@ class DownSourceTests(unittest.TestCase):
                         self.assertIn("redirect (%d), which is not followed" % status, body["error"])
             finally:
                 board.stop()
-        self.assertEqual(target.requests, [])
-        target.stop()
-        fake.stop()
+        landed = lambda: [p for p in target.paths() if landing in p]  # noqa: E731
+        self.assertEqual(landed(), [])
+        get(target.port, landing)
+        self.assertEqual(landed(), [landing], "a followed redirect would have shown here")
 
     def test_error_lines_are_masked_before_the_cut(self):
         token = "ghp_" + "a1B2" * 9

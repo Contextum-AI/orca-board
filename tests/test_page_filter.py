@@ -25,11 +25,18 @@ const ctx = vm.createContext({ Map, Set, WeakMap, String, Object, Array });
 vm.runInContext(block + '\nthis.F = { filterTerms, filterMatches, shortcutOf };', ctx);
 const F = ctx.F;
 const { board, queries, keys } = JSON.parse(fs.readFileSync(0, 'utf8'));
+// What a key can go to, as the DOM describes it; shortcutOf tells them apart itself.
+const targets = {
+  board: { tagName: 'BODY', isContentEditable: false }, button: { tagName: 'BUTTON', type: 'button' },
+  filter: { tagName: 'INPUT', type: 'search' }, text: { tagName: 'INPUT', type: 'text' },
+  slider: { tagName: 'INPUT', type: 'range' }, list: { tagName: 'SELECT', type: 'select-one' },
+  area: { tagName: 'TEXTAREA', type: 'textarea' }, editable: { tagName: 'DIV', isContentEditable: true },
+};
 const byId = (rows) => new Map(rows.map((r) => [r.id, r]));
 const b = { ...board, tasks: byId(board.tasks), dispatches: byId(board.dispatches), gates: byId(board.gates) };
 process.stdout.write(JSON.stringify({
   found: queries.map((q) => [...F.filterMatches(F.filterTerms(q), b, '__coord')].sort()),
-  keys: keys.map(([e, typing, inFilter]) => F.shortcutOf(e, typing, inFilter)),
+  keys: keys.map(([e, target]) => F.shortcutOf({ ...e, target: targets[target] }, targets.filter)),
 }));
 """
 
@@ -105,30 +112,37 @@ class FilterTests(unittest.TestCase):
 @unittest.skipUnless(NODE, "needs Node")
 class ShortcutTests(unittest.TestCase):
 
+    def check(self, cases):
+        got = node(keys=[[e, target] for e, target, _ in cases])["keys"]
+        self.assertEqual([(e, t, g) for (e, t, _), g in zip(cases, got)], cases)
+
     def test_keys(self):
         cases = [
-            ({"key": "/"}, False, "filter"), ({"key": "/", "shiftKey": True}, False, "filter"),
-            ({"key": "d"}, False, "done"), ({"key": "f"}, False, "fit"), ({"key": "r"}, False, "replay"),
-            ({"key": "D"}, False, "done"),  # Caps Lock
-            ({"key": "Escape"}, False, "escape"),
-            ({"key": "x"}, False, None), ({"key": "Enter"}, False, None), ({"key": "toString"}, False, None),
-            ({"key": "d", "repeat": True}, False, None), ({"key": "D", "shiftKey": True}, False, None),
-            ({"key": "d", "isComposing": True}, False, None), ({"key": "d", "defaultPrevented": True}, False, None),
+            ({"key": "/"}, "filter"), ({"key": "/", "shiftKey": True}, "filter"),
+            ({"key": "d"}, "done"), ({"key": "f"}, "fit"), ({"key": "r"}, "replay"),
+            ({"key": "D"}, "done"),  # Caps Lock
+            ({"key": "Escape"}, "escape"),
+            ({"key": "x"}, None), ({"key": "Enter"}, None), ({"key": "toString"}, None),
+            ({"key": "d", "repeat": True}, None), ({"key": "D", "shiftKey": True}, None),
+            ({"key": "d", "isComposing": True}, None), ({"key": "d", "defaultPrevented": True}, None),
         ]
-        cases += [({"key": k}, True, None) for k in "/dfr"]
-        cases += [({"key": k, mod: True}, False, None) for k in "/dfr" for mod in ("ctrlKey", "metaKey", "altKey")]
-        got = node(keys=[[e, typing] for e, typing, _ in cases])["keys"]
-        self.assertEqual(got, [want for _, _, want in cases])
+        cases += [({"key": k, mod: True}, None) for k in "/dfr" for mod in ("ctrlKey", "metaKey", "altKey")]
+        self.check([(e, "board", want) for e, want in cases])
 
-    def test_escape_in_a_field_is_the_boards_only_in_the_filter(self):
+    def test_letters_are_text_in_a_field_but_not_on_the_slider(self):
+        wanted = {"/": "filter", "d": "done", "f": "fit", "r": "replay"}
+        self.check([({"key": k}, target, None) for k in wanted for target in ("filter", "text", "list", "area", "editable")]
+                   + [({"key": k}, target, want) for k, want in wanted.items() for target in ("slider", "button")])
+
+    def test_escape_in_a_control_is_the_boards_only_in_the_filter(self):
         esc = {"key": "Escape"}
-        got = node(keys=[[esc, False, False], [esc, True, True], [esc, True, False], [{"key": "d"}, True, True]])["keys"]
-        self.assertEqual(got, ["escape", "escape", None, None])
+        self.check([(esc, target, "escape") for target in ("board", "button", "filter")]
+                   + [(esc, target, None) for target in ("text", "slider", "list", "area", "editable")])
 
-    def test_the_page_tells_the_filter_from_other_fields(self):
+    def test_the_page_passes_the_key_and_its_filter_field(self):
         with open(PAGE, encoding="utf-8") as fh:
             html = fh.read()
-        self.assertIn("shortcutOf(e, isTyping(e.target), e.target === field)", html)
+        self.assertIn("const field = $('#filter'), what = shortcutOf(e, field);", html)
 
 
 class PageTests(unittest.TestCase):
