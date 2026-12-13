@@ -14,6 +14,8 @@
 // them itself, with the same list of endpoints and parameters (orca_board/sources.py FORWARD_GET,
 // checked against this one by tests/test_sources.py). Answers are passed through as the
 // server sent them: the server has already redacted them, and nothing here can turn that off.
+// A redirect is never followed (fetch with redirect: 'error', here and in worker.ts): the address rules hold
+// for every request the worker makes, not only for the first one of a chain.
 //
 // A `local` source (the default "This desktop") has no server: its address is `local`, and the worker
 // passes a `fetch` that answers `local/api/...` itself from this desktop's orchestration.db (src/local/),
@@ -195,8 +197,8 @@ export const GUIDE_URL = 'https://github.com/Contextum-AI/orca-board/blob/main/d
 /** The one command that starts a board server on this computer (macOS, Linux and Windows). */
 export const START_COMMAND = 'uvx orca-board'
 
-/** Why a request to a board server failed: nothing listening, no answer in time, or something else. */
-export type FailureKind = 'refused' | 'timeout' | 'other'
+/** Why a request to a board server failed: nothing listening, no answer in time, a redirect, or something else. */
+export type FailureKind = 'refused' | 'timeout' | 'redirect' | 'other'
 
 const errCode = (e: unknown): string => {
   const code = (e as { code?: unknown } | null | undefined)?.code
@@ -206,15 +208,17 @@ const errCode = (e: unknown): string => {
 /**
  * Reads the cause of a failed fetch. Node's fetch (undici) rejects with TypeError("fetch failed") and puts
  * the socket error in `cause` (`cause.code` ECONNREFUSED; an AggregateError's `errors` when several
- * addresses were tried); a timeout rejects with a DOMException named TimeoutError.
+ * addresses were tried); a timeout rejects with a DOMException named TimeoutError. A redirect, which the
+ * requests refuse (redirect: 'error'), rejects with cause Error("unexpected redirect").
  */
 export function failureCause(err: unknown): { kind: FailureKind; detail: string } {
   if (typeof err === 'string') return { kind: /ECONNREFUSED/.test(err) ? 'refused' : 'other', detail: err }
   const e = err as { name?: unknown; message?: unknown; cause?: unknown } | null | undefined
   const message = typeof e?.message === 'string' ? e.message : String(err)
-  const cause = e?.cause as { name?: unknown; errors?: unknown } | undefined
+  const cause = e?.cause as { name?: unknown; message?: unknown; errors?: unknown } | undefined
   const codes = [errCode(e), errCode(cause), ...(Array.isArray(cause?.errors) ? cause!.errors.map(errCode) : [])].filter(Boolean)
   if (e?.name === 'TimeoutError' || cause?.name === 'TimeoutError') return { kind: 'timeout', detail: message }
+  if (/unexpected redirect/i.test(`${message} ${typeof cause?.message === 'string' ? cause.message : ''}`)) return { kind: 'redirect', detail: message }
   if (codes.includes('ECONNREFUSED') || /ECONNREFUSED/.test(message)) return { kind: 'refused', detail: message }
   const code = codes[0]
   return { kind: 'other', detail: code && !message.includes(code) ? `${message}: ${code}` : message }
@@ -242,6 +246,10 @@ export function unreachable(target: Target, err: unknown): string {
   if (kind === 'timeout') {
     return `The board server at ${host} accepted the connection but did not answer for ${REQUEST_TIMEOUT_MS / 1000} s. ` +
       `It may be stopped (a closed terminal, a suspended job) or busy; restart it, or ${target.fix}. Help: ${GUIDE_URL}`
+  }
+  if (kind === 'redirect') {
+    return `${host} answered with a redirect to another address, which Podwatch does not follow. ` +
+      `Use the address the board server itself answers at (a login page or proxy in front of it redirects), or ${target.fix}. Help: ${GUIDE_URL}`
   }
   return `board server not reachable at ${target.address} (${detail}). Check that an Orca Board server runs there, or ${target.fix}. Help: ${GUIDE_URL}`
 }
@@ -404,7 +412,7 @@ export class Relay {
     const url = buildUrl(where.address, input?.path, input?.query, GET_ENDPOINTS)
     let res: Response
     try {
-      res = await this.fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+      res = await this.fetch(url, { headers: { accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
     } catch (err) {
       return { status: 0, text: '', error: unreachable(where, err) }
     }
@@ -513,7 +521,7 @@ export class Relay {
 
   private async pump(stream: Stream, url: string): Promise<void> {
     try {
-      const res = await this.fetch(url, { headers: { accept: 'text/event-stream' }, signal: stream.abort.signal })
+      const res = await this.fetch(url, { headers: { accept: 'text/event-stream' }, redirect: 'error', signal: stream.abort.signal })
       if (!res.ok || !res.body) throw Object.assign(new Error(`${stream.where.address} answered ${res.status}`), { answered: true })
       const reader = res.body.getReader()
       const decoder = new TextDecoder()

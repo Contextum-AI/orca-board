@@ -50,10 +50,12 @@ Pick the path that matches how you run Orca.
 
 ### 1. Orca desktop app: install the plugin, done
 
-In Orca, open **Settings → Plugins → ⋯ → Catalog sources…**, add `https://github.com/Contextum-AI/orca-board.git`
-with ref `main`, then search for **Podwatch** in **Settings → Plugins**, install it and approve it (once Orca's plugin
-directory lists Podwatch, the search finds it without the catalog). Open **Podwatch** in the right sidebar: your
-runs are there. The plugin reads this desktop's Orca data itself, read-only, so there is no Python, no server and no port to
+Open [Podwatch in Orca's plugin directory](https://orca.dev/plugins/Contextum-AI/orca-board) and click **Open in
+Orca**, or search for **Podwatch** in **Settings → Plugins**. Install it, approve it, and open **Podwatch** in the right
+sidebar: your runs are there. From a terminal: `orca plugin install contextum-ai.board-panel` (`orca-ide` on Linux). If
+your Orca does not find it, [add this repository's Git URL as a
+catalog](https://github.com/Contextum-AI/orca-board/blob/main/docs/guides/orca-panel.md#fallback-this-repositorys-git-url).
+The plugin reads this desktop's Orca data itself, read-only, so there is no Python, no server and no port to
 set up. It also adds a compact panel and a `.orcaboard` file type that opens the board as a tab, and **Show in
 Orca** on workers and the coordinator takes you to that agent's terminal.
 [Orca plugin guide](https://github.com/Contextum-AI/orca-board/blob/main/docs/guides/orca-panel.md).
@@ -114,7 +116,8 @@ Ready-made settings for all three paths (`.orcaboard` files, Board sources, thre
 
 - Orca keeps its runs in a SQLite file, `orchestration.db`. The board opens it **read-only** (plus `PRAGMA query_only`)
   and only runs `SELECT`s, so it cannot change Orca's state. The server also runs Orca's read-only
-  `terminal list` command (cached, `ORCA_BOARD_ORCA_CLI`) to see whether a run's coordinator is still open.
+  `terminal list` command (cached, `ORCA_BOARD_ORCA_CLI`) to see whether a run's coordinator is still open; the
+  plugin asks Orca's plugin API for the same.
 - The server polls the database about once a second and pushes changes to the page over Server-Sent Events. It uses
   the Python standard library only.
 - Inside Orca, the plugin's worker reads this desktop's database itself with the **same SQL files** and redaction
@@ -131,7 +134,7 @@ Details: [architecture and the read-only guarantee](https://github.com/Contextum
 - **Plugin**: Orca updates a catalog install by itself, 12 hours after a release is listed; to update now, run
   `orca plugin update contextum-ai.board-panel` in a terminal on the desktop (on Linux, where `orca` can be the GNOME
   screen reader, use `orca-ide`). Installed from the Git URL (0.4.4 or earlier)? That install cannot update to
-  0.4.5, because the plugin moved into `orca-panel/`: add the catalog as above and install Podwatch again; your
+  0.4.5, because the plugin moved into `orca-panel/`: install Podwatch again as above; your
   Board sources stay ([details](https://github.com/Contextum-AI/orca-board/blob/main/docs/guides/orca-panel.md#update)).
 - **From 0.3**: the plugin keeps your saved Board sources. If it says `This desktop = http://127.0.0.1:8510`, change it
   to `This desktop = local` to use the built-in reader (the setup card suggests it when that server has never

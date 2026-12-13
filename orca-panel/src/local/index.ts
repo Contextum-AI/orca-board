@@ -6,8 +6,9 @@
 // and never imported statically: an Orca without it still loads the plugin, and the local source falls back
 // to a board server at http://127.0.0.1:8510 (relay.ts parseSources), with the first-run card of the page.
 import { LOCAL_ADDRESS, LocalReader, type LocalOptions } from './reader.ts'
+import { TerminalProbe } from './terminals.ts'
 
-export { LOCAL_ADDRESS, LocalReader }
+export { LOCAL_ADDRESS, LocalReader, TerminalProbe }
 
 /** Why the built-in reader cannot run here, or null when it can. */
 export interface LocalSupport {

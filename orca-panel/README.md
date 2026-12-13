@@ -12,7 +12,8 @@ originals, and `tests/test_plugin_folder.py` fails while one is stale. The plain
 What the plugin reads, where data goes, and what it does when the database is missing or unexpected:
 [ACCESS.md](ACCESS.md).
 
-User guide: [docs/guides/orca-panel.md](../docs/guides/orca-panel.md).
+Install it from [Orca's plugin directory](https://orca.dev/plugins/Contextum-AI/orca-board) (**Open in Orca**) or with
+`orca plugin install contextum-ai.board-panel`. User guide: [docs/guides/orca-panel.md](../docs/guides/orca-panel.md).
 
 ## What it contributes
 
@@ -26,9 +27,10 @@ User guide: [docs/guides/orca-panel.md](../docs/guides/orca-panel.md).
 
 Access requested: `trusted-worker` execution (the worker reads this desktop's `orchestration.db` read-only and makes
 HTTP requests to the board servers; the full list is in [ACCESS.md](ACCESS.md)), `settings:own` (it reads Board sources), and `workspace:read` plus
-`workspace:write` for Show in Orca only (`src/jump.ts`: `workspace.list`, `terminal.list`, `terminal.focus`,
-`workspace.open`, called when someone clicks the action). Nothing else: reading Orca's own data folder needs no
-capability of its own.
+`workspace:write` for Show in Orca (`src/jump.ts`: `workspace.list`, `terminal.list`, `terminal.focus`,
+`workspace.open`, called when someone clicks the action). `workspace:read` also tells whether a run's coordinator
+terminal is still open (`src/local/terminals.ts`: `workspace.list` and `terminal.list`, at most every 30 s while a view
+reads the local source). Nothing else: reading Orca's own data folder needs no capability of its own.
 
 ## How it is built
 
@@ -41,7 +43,8 @@ capability of its own.
   and redaction patterns from `shared/` (copies of `orca_board/sql/*.sql` and `orca_board/redact.json`), `board.ts` ports
   `orca_board/board_sql.py` row for row, and `reader.ts` answers the API endpoints and the event stream (a port of the
   server's change feed: 1 s polls in one read transaction each, `: ping` every 15 s) as a `fetch` for `local/api/...`
-  URLs. `index.ts` feature-detects `node:sqlite` (`process.getBuiltinModule`) and builds the routing `fetch` the
+  URLs. `redact.ts` masks secrets, message bodies before they are cut to 4000 characters. `terminals.ts` asks Orca which
+  terminals are live, for `coordinator_open`. `index.ts` feature-detects `node:sqlite` (`process.getBuiltinModule`) and builds the routing `fetch` the
   relay and the compact panel use. `tests/plugin/local.test.ts` checks it against `tests/golden/`.
 - **`src/relay.ts`** holds the address rules (`boardOrigin`: loopback `http` on any port, or `https` with a host
   name, no path, query or credentials), parses the setting (`parseSources`) and is the full board's transport.
@@ -51,7 +54,8 @@ capability of its own.
   capped at 1 MiB). `board.stream.open` follows `/api/events` and pushes the events to the frame that asked as
   `board.sse` batches (posts are capped at 200 per 10 s per plugin); `board.stream.keep` is the frame's keep-alive
   and `board.stream.close` ends it. When the stream fails, the frame gets an error and reconnects the way the page
-  does after an `EventSource` error: it reloads the snapshot and opens a new stream.
+  does after an `EventSource` error: it reloads the snapshot and opens a new stream. Redirects are never followed
+  (`redirect: 'error'`, here and in `worker.ts`).
 - **The page adapter** is the `boardTransport()` block in `index.html`. Without `window.orca` it returns the
   browser's own `fetch` and `EventSource`, so the served page behaves as before: one server, no source UI. With
   `window.orca` it routes the same calls through the worker for every source: run ids become
@@ -63,7 +67,8 @@ capability of its own.
   entry cannot be the board page itself: `editor/boot.js` fetches `shared/static/index.html` from the plugin
   folder and mounts it into the editor frame.
 - **`src/panel.tsx`**, **`src/lineage.ts`** and **`src/protocol.ts`** are the compact panel, its tree and the typed
-  request/event contract.
+  request/event contract. **`src/logic.ts`** ports the page's rules (the `board-logic` block of `index.html`: left-open
+  tasks, run state and order, worker run time); `tests/plugin/compact.test.ts` holds it to the page's own code.
 - **`src/jump.ts`** is Show in Orca: `board.focusAgent` takes what a view knows about an agent (terminal handles,
   worktree, task title) and tries `terminal.focus`, then the workspace with the worktree's path and its terminal,
   then `workspace.open`; `board.canJump` tells the views whether to offer it (`orca.host.has('terminal.focus')`).

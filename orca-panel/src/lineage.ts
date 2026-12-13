@@ -1,5 +1,6 @@
 // Pure helpers for the panel: no JSX and no Orca imports, so plain Node can test them
 // (node --test src/lineage.test.ts) as well as `orca plugin test`.
+import { agentName, fmtShort, isRunning, RAIL_LABEL } from './logic.ts'
 import type { BoardDispatch, BoardRun, BoardSnapshot, BoardSourceView, BoardTask, FocusRequest } from './protocol'
 
 type Tone = 'neutral' | 'accent' | 'success' | 'warning' | 'danger'
@@ -44,20 +45,23 @@ const NONE: Started = new Map()
 
 /** A run started from inside a worker: a leaf under that worker (the board draws it as a card there). */
 function startedItem(r: BoardRun): TreeItem {
-  return { key: `subrun:${r.id}`, label: `run: ${r.objective}`, description: `started here · ${r.activeWorkers} active`, icon: 'bot' }
+  return { key: `subrun:${r.id}`, label: `run: ${r.objective}`, description: `started here · ${r.stateText}`, icon: 'bot' }
 }
 
-function workerItem(d: BoardDispatch, children: Map<string, BoardDispatch[]>, started: Started = NONE): TreeItem {
+/** A worker: agent and model, then its status, presence, run time and error. `since`: seconds since the snapshot. */
+function workerItem(d: BoardDispatch, children: Map<string, BoardDispatch[]>, started: Started = NONE, since = 0): TreeItem {
   const subs = children.get(d.id) ?? []
-  // Orca leaves worker_presence at 'working' after a dispatch settles: show presence only while the worker runs.
-  const live = workerLive(d) && d.presence ? ` · ${d.presence}` : ''
+  const live = workerLive(d)
+  const ran = d.runSeconds === null ? '' : fmtShort(d.runSeconds + (live ? since : 0))
+  const name = agentName(d.agent, d.model)
   const item: TreeItem = {
     key: `dispatch:${d.id}`,
-    label: d.agent ? `${d.agent} worker` : 'worker',
-    description: `${d.status}${live}${d.lastError ? ` · ${d.lastError}` : ''}`,
+    label: name ? `${name} worker` : 'worker',
+    // Orca leaves worker_presence at 'working' after a dispatch settles: show presence only while the worker runs.
+    description: [d.status, live && d.presence, ran, d.lastError].filter(Boolean).join(' · '),
     icon: d.status === 'failed' ? 'error' : 'agent'
   }
-  const kids = foldDone(`dispatch:${d.id}`, subs.map((s) => [s, workerItem(s, children, started), workerDone(s, children, started)]))
+  const kids = foldDone(`dispatch:${d.id}`, subs.map((s) => ({ item: workerItem(s, children, started, since), folds: workerDone(s, children, started) ? { done: 1, left: 0 } : null })))
   const runs = (started.get(d.id) ?? []).map(startedItem)
   if (kids.length || runs.length) item.children = [...runs, ...kids]
   return item
@@ -71,19 +75,31 @@ function workerDone(d: BoardDispatch, children: Map<string, BoardDispatch[]>, st
 
 const DONE_PREFIX = 'done:'
 
+/** What a folded child adds to its parent's chip: finished work, and work left open. */
+interface Folds { done: number; left: number }
+interface Kid { item: TreeItem; folds: Folds | null }
+
 /**
- * Folds finished children into one collapsed "N done" item at the end, as the board folds finished
- * work into "N done" chips. Live, failed and open children stay in place.
+ * Folds finished children into one collapsed item at the end, as the board folds them into chips: "4 done",
+ * "4 done · 2 left open" or "2 left open". Live, failed and open children stay in place.
  */
-function foldDone<T>(parentKey: string, kids: [T, TreeItem, boolean?][]): TreeItem[] {
-  const open = kids.filter(([, , done]) => !done).map(([, i]) => i)
-  const done = kids.filter(([, , done]) => done).map(([, i]) => i)
-  if (!done.length) return open
-  return [...open, { key: `${DONE_PREFIX}${parentKey}`, label: `${done.length} done`, icon: 'check', children: done }]
+function foldDone(parentKey: string, kids: Kid[]): TreeItem[] {
+  const open = kids.filter((k) => !k.folds).map((k) => k.item)
+  const folded = kids.filter((k) => k.folds)
+  if (!folded.length) return open
+  const done = folded.reduce((n, k) => n + k.folds!.done, 0)
+  const left = folded.reduce((n, k) => n + k.folds!.left, 0)
+  const label = [done && `${done} done`, left && `${left} left open`].filter(Boolean).join(' · ')
+  return [...open, { key: `${DONE_PREFIX}${parentKey}`, label, icon: 'check', children: folded.map((k) => k.item) }]
 }
 
-/** Builds the lineage tree: coordinator → tasks (by parent) → workers (by creator) and gates. */
-export function lineage(snap: Extract<BoardSnapshot, { ok: true }>): TreeItem[] {
+const TASK_ICON: Record<string, string> = { completed: 'check', failed: 'error' }
+
+/**
+ * Builds the lineage tree: coordinator → tasks (by parent) → workers (by creator) and gates. `since` is how many
+ * seconds ago the snapshot was read, so the run time of a live worker goes on between two snapshots.
+ */
+export function lineage(snap: Extract<BoardSnapshot, { ok: true }>, since = 0): TreeItem[] {
   if (!snap.run) return []
   const taskIds = new Set(snap.tasks.map((t) => t.id))
   const subtasks = new Map<string, BoardTask[]>()
@@ -117,22 +133,32 @@ export function lineage(snap: Extract<BoardSnapshot, { ok: true }>): TreeItem[] 
     description: g.resolution ? `${g.status} · ${g.resolution}` : g.status,
     icon: g.status === 'pending' ? 'warning' : 'flag'
   })
+  /** Whether nothing runs, waits or was started as a run of its own in a worker's subtree. */
+  const settled = (d: BoardDispatch): boolean =>
+    !workerLive(d) && !started.has(d.id) && (byCreator.get(d.id) ?? []).every(settled)
+  // Finished as the board counts it: completed (an earlier attempt may have failed) or left open, with nobody on
+  // it, and everything under it finished too. A pending gate or a run started here keeps it in view.
   const taskDone = (t: BoardTask): boolean =>
-    t.status === 'completed' &&
-    (byTask.get(t.id) ?? []).every((d) => workerDone(d, byCreator, started)) &&
+    (t.status === 'completed' || t.left !== null) &&
+    (byTask.get(t.id) ?? []).every(settled) &&
     (gatesByTask.get(t.id) ?? []).every((g) => g.status !== 'pending') &&
     (subtasks.get(t.id) ?? []).every(taskDone)
+  /** The tasks of a finished subtree, as the board's chip counts them. */
+  const taskFolds = (t: BoardTask): Folds =>
+    (subtasks.get(t.id) ?? []).map(taskFolds)
+      .reduce((a, b) => ({ done: a.done + b.done, left: a.left + b.left }), t.left ? { done: 0, left: 1 } : { done: 1, left: 0 })
+  const taskKid = (t: BoardTask): Kid => ({ item: taskItem(t), folds: taskDone(t) ? taskFolds(t) : null })
   const taskItem = (t: BoardTask): TreeItem => {
-    const kids = foldDone<unknown>(`task:${t.id}`, [
-      ...(byTask.get(t.id) ?? []).map((d): [unknown, TreeItem, boolean] => [d, workerItem(d, byCreator, started), workerDone(d, byCreator, started)]),
-      ...(gatesByTask.get(t.id) ?? []).map((g): [unknown, TreeItem, boolean] => [g, gateItem(g), false]),
-      ...(subtasks.get(t.id) ?? []).map((c): [unknown, TreeItem, boolean] => [c, taskItem(c), taskDone(c)])
+    const kids = foldDone(`task:${t.id}`, [
+      ...(byTask.get(t.id) ?? []).map((d): Kid => ({ item: workerItem(d, byCreator, started, since), folds: workerDone(d, byCreator, started) ? { done: 1, left: 0 } : null })),
+      ...(gatesByTask.get(t.id) ?? []).map((g): Kid => ({ item: gateItem(g), folds: null })),
+      ...(subtasks.get(t.id) ?? []).map(taskKid)
     ])
     const item: TreeItem = {
       key: `task:${t.id}`,
       label: t.title,
-      description: t.status,
-      icon: t.status === 'completed' ? 'check' : t.status === 'failed' ? 'error' : 'blocks'
+      description: t.left ? `${t.status} · ${t.left === 'redone' ? 'redone later' : 'left open'}` : t.status,
+      icon: TASK_ICON[t.status] ?? 'blocks'
     }
     if (kids.length) item.children = kids
     return item
@@ -149,7 +175,7 @@ export function lineage(snap: Extract<BoardSnapshot, { ok: true }>): TreeItem[] 
       label: r.objective,
       description: `coordinator · ${r.id}`,
       icon: 'bot',
-      children: [...from, ...runGates.map(gateItem), ...foldDone<BoardTask>(`run:${r.id}`, roots.map((t) => [t, taskItem(t), taskDone(t)]))]
+      children: [...from, ...runGates.map(gateItem), ...foldDone(`run:${r.id}`, roots.map(taskKid))]
     }
   ]
 }
@@ -178,7 +204,7 @@ export function prefixKeys(items: TreeItem[], prefix: string): TreeItem[] {
  * The compact tree for several board sources: one top-level item per source (label, address, live or
  * unreachable), each holding that source's lineage tree.
  */
-export function sourceTree(sources: BoardSourceView[], live: Record<string, boolean>): TreeItem[] {
+export function sourceTree(sources: BoardSourceView[], live: Record<string, boolean>, since = 0): TreeItem[] {
   return sources.map((src) => {
     const snap = src.snapshot
     if (!snap.ok) {
@@ -191,17 +217,50 @@ export function sourceTree(sources: BoardSourceView[], live: Record<string, bool
       description: `${state} · ${src.address}${snap.run ? '' : ' · no runs yet'}`,
       icon: 'database'
     }
-    const kids = prefixKeys(lineage(snap), src.id)
+    const kids = prefixKeys(lineage(snap, since), src.id)
     if (kids.length) item.children = kids
     return item
   })
 }
 
-const FINAL_STATES = ['succeeded', 'failed', 'stopped', 'abandoned', 'stop_unknown', 'done']
-
 /** Whether a worker is running, by the board page's own rule (index.html isRunning). */
-export function workerLive(d: BoardDispatch): boolean {
-  return d.state === 'starting' || d.state === 'ready' || (d.presence === 'working' && !FINAL_STATES.includes(d.state ?? ''))
+export const workerLive = (d: BoardDispatch): boolean => isRunning(d)
+
+/** The run picker: each source's runs in the board's rail order, with the state each stands in. */
+export function runOptions(sources: BoardSourceView[]): { value: string; label: string }[] {
+  const ok = sources.flatMap((s) => (s.snapshot.ok ? [{ id: s.id, label: s.label, runs: s.snapshot.runs }] : []))
+  return [
+    { value: 'active', label: sources.length > 1 ? 'Newest run of each source' : 'Newest run' },
+    ...ok.flatMap((s) => s.runs.map((r) => ({
+      value: `${s.id}~${r.id}`,
+      label: `${sources.length > 1 ? `${s.label} · ` : ''}${RAIL_LABEL[r.state]} · ${r.objective}`
+    })))
+  ]
+}
+
+const STATE_TONE: Record<BoardRun['state'], Tone> = {
+  gate: 'warning', attention: 'danger', running: 'success', idle: 'neutral', stale: 'warning', abandoned: 'neutral', ended: 'neutral', done: 'success'
+}
+
+/**
+ * The badges above the tree for one run: where it stands, then its tasks by status. Failed and blocked are the
+ * run's open issues; tasks left open are counted apart, not as failures, as in the board's chips.
+ */
+export function runBadges(snap: Extract<BoardSnapshot, { ok: true }>): { key: string; text: string; tone: Tone }[] {
+  const run = snap.run
+  if (!run) return []
+  const out: { key: string; text: string; tone: Tone }[] = [{ key: 'state', text: RAIL_LABEL[run.state], tone: STATE_TONE[run.state] }]
+  const left = snap.tasks.filter((t) => t.left)
+  for (const [status, count] of Object.entries(run.taskCounts)) {
+    const n = status === 'failed' || status === 'blocked'
+      ? run.openIssues[status]
+      : count - left.filter((t) => t.status === status).length
+    if (n > 0) out.push({ key: status, text: `${n} ${status}`, tone: statusTone(status) })
+  }
+  if (left.length) out.push({ key: 'left', text: `${left.length} left open`, tone: 'neutral' })
+  out.push({ key: 'active', text: `${run.activeWorkers} active`, tone: 'accent' })
+  if (run.pendingGates > 0) out.push({ key: 'gates', text: `${run.pendingGates} ${run.pendingGates === 1 ? 'gate' : 'gates'} open`, tone: 'warning' })
+  return out
 }
 
 /**

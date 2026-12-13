@@ -85,7 +85,7 @@ Dispatch { "id", "run_id", "task_id", "status",                  // dispatch_con
 Gate     { "id", "run_id", "task_id", "question", "options": [any], "status", "resolution": str|null, "created_at", "resolved_at": str|null }
 Message  { "id", "run_id", "sequence": int, "type", "priority", "from_handle", "to_handle", "from": Ref, "to": Ref,
            "dispatch_id": str|null, "task_id": str|null, "thread_id": str|null,
-           "subject", "body", "created_at" }                       // body capped at 4000 chars, "body_truncated": true when cut
+           "subject", "body", "created_at" }                       // secrets masked, then body capped at 4000 chars, "body_truncated": true when cut
 Cursor   { "message_seq": int, "task_ts": str, "dispatch_ts": str, "gate_ts": str }
 Stats    { "tasks":    { "total": int, "by_status": {str: int}, "done": int, "failed": int },
            "workers":  { "total": int, "active": int, "by_state": {str: int}, "by_agent": {str: int},

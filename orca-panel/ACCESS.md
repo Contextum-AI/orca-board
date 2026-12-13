@@ -1,8 +1,8 @@
 # What Podwatch reads, and where data goes
 
 A reviewer's inventory of everything the plugin touches. The code it describes is in `src/` and `shared/`; the
-tests that hold it true are `tests/plugin/access.test.ts` and `tests/plugin/local.test.ts` in the repository (they
-use a synthetic database, never a real one).
+tests that hold it true are `access.test.ts`, `hardening.test.ts`, `terminals.test.ts` and `local.test.ts` in the
+repository's `tests/plugin/` (they use a synthetic database, never a real one).
 
 ## 1. The one local file: `orchestration.db`
 
@@ -90,10 +90,18 @@ tables, extra ones included. It compares them with the list above and sends only
 
 ## 2. What redaction strips before data reaches the page
 
-The local reader's order: it reads the rows, cuts each message body to 4000 characters, builds the JSON answer, and
-then passes every **string value** of that answer (message bodies and subjects, task specs and results, gate
-questions, everything) through the patterns in `shared/redact.json`, in their order (`src/local/redact.ts`
-`scrub`), before it leaves the worker. There is no setting to turn this off. Each match becomes `[redacted:<kind>]`:
+The local reader's order (`src/local/redact.ts`):
+
+1. It reads the rows.
+2. It masks each message body and only then cuts it to 4000 characters (`redactThenCap`), so the cut never splits a
+   secret that a pattern would have matched. Task titles are masked before the profiles cut them to 80-character
+   patterns, too.
+3. It builds the JSON answer and passes every **string value** of it (message bodies and subjects, task specs and
+   results, gate questions, everything) through the same patterns once more (`scrub`) before it leaves the worker.
+   Error answers are included, also the one of an event stream that cannot open.
+
+The patterns are those in `shared/redact.json`, in their order. There is no setting to turn this off. Each match
+becomes `[redacted:<kind>]`:
 
 - `private-key`: a PEM private key block (to the end of the text when its END line was cut off);
 - `url-credentials`: the `user:password` in `scheme://user:password@host` (scheme and host stay);
@@ -110,12 +118,12 @@ What it does not cover:
 
 - **Object keys.** Only values are scrubbed. A few keys come from data: the task-status and message-type counts are
   keyed by status and type, and the profiles group dispatches by agent name and by a pattern made from task titles
-  (`title_pattern`). Those keys are passed on as they are.
-- **The body cap comes first.** A secret that the 4000-character cut splits may leave a start too short to match a
-  pattern, which then stays visible (a private key block is masked to the end either way).
-- **The first answer of `/api/events`.** When a stream cannot open, its JSON error (an unknown run, a bad `since`,
-  the schema 503, or SQLite's error text) is sent without the scrubber; it carries the reader's own messages and
-  SQLite's, never rows. Every event of an open stream is scrubbed.
+  (`title_pattern`). The patterns are made from masked titles; statuses, types and agent names are passed on as
+  they are.
+- **One unbroken run of text longer than 4096 characters across the cut.** The patterns are slow on very long text, so
+  a body is masked up to the last white space within 4096 characters past the 4000 it shows (`REDACT_MARGIN`). Only a
+  secret with no white space in it that starts before the cut and goes on for more than 4096 characters after it (a
+  huge JSON Web Token) can still be split. A private key block is masked to the end either way.
 - **Shapes the patterns do not know.** Redaction masks the listed shapes only.
 
 A board server redacts its answers itself with the same file (unless whoever runs it starts it with `--no-redact`);
@@ -139,19 +147,26 @@ To those addresses it sends only `GET` requests for the documented endpoints, ea
 parameters: `/api/health`, `/api/snapshot`, `/api/history`, `/api/profiles` and `/api/sources` (`GET_ENDPOINTS` in
 `src/relay.ts`), and the event stream `/api/events` with `run`, `since` and `source` (`EVENTS_PARAMS`).
 
-These rules check the URL the worker builds, the first request. The requests use `fetch` with its default redirect
-handling (`src/relay.ts` and `src/worker.ts`), so a server at an allowed address can redirect a request to another
-address or path, and the worker follows it.
+A redirect is never followed: every `fetch` in `src/relay.ts` and `src/worker.ts` uses `redirect: 'error'`, so a
+server at an allowed address cannot send a request on to another address or path. The request fails, and the source
+in the run rail says that the address answered with a redirect.
 
 Nothing else: no telemetry, no update check, no CDN (d3 is in `shared/static/vendor/`). The views have no network of
 their own; they ask the worker. The setup card and the error messages name the troubleshooting guide on GitHub
 (`docs/guides/orca-panel.md#troubleshooting`); on the card it is an external link the user may click, which the
 plugin does not fetch.
 
-Orca host API calls, all behind **Show in Orca** (`src/jump.ts`), made only when someone clicks it:
-`workspace.list`, `terminal.list`, `terminal.focus` and `workspace.open` (capabilities `workspace:read` and
-`workspace:write`). `host.has('terminal.focus')` decides whether the action is offered. `settings:own` is for
-reading the Board sources setting and noticing when it changes.
+Orca host API calls (these stay inside Orca; they are no network requests):
+
+- **Show in Orca** (`src/jump.ts`), only when someone clicks it: `workspace.list`, `terminal.list`, `terminal.focus`
+  and `workspace.open` (capabilities `workspace:read` and `workspace:write`). `host.has('terminal.focus')` decides
+  whether the action is offered.
+- **Is a run's coordinator still open** (`src/local/terminals.ts`), for the `coordinator_open` field that folds a run
+  into Ended: `workspace.list`, then `terminal.list` for the workspaces with live terminals and for Orca's floating
+  terminals (capability `workspace:read`, nothing else). It asks at most once every 30 s, and only while a view reads
+  the `local` source. Of the answers it keeps the terminal ids, in memory; names, paths and titles are dropped, and
+  nothing of it goes to a board server.
+- `settings:own` is for reading the Board sources setting and noticing when it changes.
 
 ## 4. When the database is missing, locked or unexpected
 

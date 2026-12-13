@@ -1,20 +1,29 @@
 // `orca plugin test orca-panel` runs this in Node with the same runtime and checks Orca uses.
 import { assert, mockHost, mount, test } from 'orca/testing'
 import * as panel from './panel'
+import type { BoardOverview, BoardRun, BoardSnapshot } from './protocol'
 
-const snapshot = {
+const run: BoardRun = {
+  id: 'run_a', objective: 'Synthetic run', activeWorkers: 1, pendingGates: 1, lastActivity: null,
+  state: 'gate', stateText: '1 gate open', openIssues: { failed: 1, blocked: 0 }, startedBy: null
+}
+const snapshot: BoardSnapshot = {
   ok: true,
   baseUrl: 'http://127.0.0.1:8519',
   generatedAt: '2026-11-29 10:00:00',
-  runs: [{ id: 'run_a', objective: 'Synthetic run', activeWorkers: 1, pendingGates: 1, lastActivity: null }],
-  run: { id: 'run_a', objective: 'Synthetic run', activeWorkers: 1, pendingGates: 1, lastActivity: null, taskCounts: { dispatched: 1 } },
-  tasks: [{ id: 'task_1', parentId: null, title: 'Build it', status: 'dispatched', deps: [] }],
-  dispatches: [{ id: 'ctx_1', taskId: 'task_1', status: 'dispatched', state: 'ready', presence: 'working', agent: 'claude', creatorDispatchId: null, lastError: null }],
+  runs: [run],
+  run: { ...run, taskCounts: { dispatched: 1, failed: 2 }, coordinatorHandles: [] },
+  tasks: [
+    { id: 'task_1', parentId: null, title: 'Build it', status: 'dispatched', deps: [], left: null },
+    { id: 'task_2', parentId: null, title: 'Old try', status: 'failed', deps: [], left: 'redone' }
+  ],
+  dispatches: [{ id: 'ctx_1', taskId: 'task_1', status: 'dispatched', state: 'ready', presence: 'working', agent: 'claude', model: 'claude-opus-5-5',
+    runSeconds: 1020, creatorDispatchId: null, lastError: null, handles: [], worktree: null }],
   gates: [{ id: 'gate_1', taskId: 'task_1', question: 'Ship it?', status: 'pending', resolution: null }],
   messages: [{ seq: 3, type: 'status', subject: 'hello', from: 'ctx_1', to: 'coordinator', at: '' }]
 }
 
-const overview = {
+const overview: BoardOverview = {
   sources: [
     { id: 's1', label: 'Desktop', address: 'http://127.0.0.1:8519', snapshot },
     { id: 's2', label: 'Remote', address: 'https://board.example.ts.net', snapshot: { ok: false, baseUrl: 'https://board.example.ts.net', error: 'board server not reachable at https://board.example.ts.net (fetch failed). Check that an Orca Board server runs there, or change it in Settings → Plugins → Podwatch → Board sources.' } }
@@ -31,7 +40,11 @@ test('draws each source, the run lineage and messages, marks an unreachable sour
   })
   const view = await mount(panel, { host })
   assert.ok(view.find({ text: '1 gate open' }))
-  assert.ok(view.find({ text: 'Remote: board server not reachable' }))
+  assert.ok(view.find({ text: '1 failed' }), 'the open issues, not every failed task')
+  assert.ok(view.find({ text: '1 left open' }))
+  assert.ok(view.summary().some((line) => line.includes('Remote: board server not reachable')))
+  const drawn = JSON.stringify(view.tree())
+  for (const text of ['claude/opus-5-5 worker', 'dispatched · working · 17m', 'Desktop · Needs you · Synthetic run']) assert.ok(drawn.includes(text), text)
   await view.post('board.changed', { source: 's1', run: 'active' })
   assert.equal(reads >= 2, true)
   assert.deepEqual(view.errors, [])
